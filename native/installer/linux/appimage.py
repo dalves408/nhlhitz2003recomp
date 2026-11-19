@@ -56,7 +56,7 @@ class AppImageBackend(ProductionBackend):
             raise ValueError('Open the AppImage file itself to install the desktop launchers.')
         shutil.copy2(image, stage / IMAGE_NAME)
         (stage / IMAGE_NAME).chmod(0o755)
-        for name in ('icon.png', 'menu_shortcuts.py', 'install-shortcuts.py', 'README-LINUX.txt'):
+        for name in ('icon.png', 'README-LINUX.txt'):        # menu entries are repaired with --setup
             shutil.copy2(ROOT / 'player' / name, stage / name)
         for script, option in (('play.sh', '--play'), ('settings.sh', '--settings')):
             launcher = stage / script

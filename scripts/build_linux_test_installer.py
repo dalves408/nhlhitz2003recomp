@@ -83,12 +83,98 @@ export RECOMP_GL_TEXTURE_WATCH=1 RECOMP_GL_TEXTURE_WATCH_CLEAR_EVERY=8 RECOMP_GL
 export RECOMP_GL_TEXTURE_INDEX=1 RECOMP_PB_IDLE_WAIT_US=100
 export RECOMP_GL_SHADER_PREWARM="$CACHE/hitz_prewarm.txt"
 export RECOMP_TEXPACK="$GAME_ROOT/texture_pack"
+# The Python bundled for Setup and Settings puts its own libraries on LD_LIBRARY_PATH; the game needs none of
+# them, so it gets the caller's original value back.
+if [ -n "${HITZ_ORIG_LD_LIBRARY_PATH+x}" ]; then
+    if [ -n "$HITZ_ORIG_LD_LIBRARY_PATH" ]; then export LD_LIBRARY_PATH="$HITZ_ORIG_LD_LIBRARY_PATH"; else unset LD_LIBRARY_PATH; fi
+fi
 cd "$ROOT/native"
 exec ./build-linux/nhl_hitz_2003 "$GAME_ROOT/game_files" "$@" > "$DATA/logs/play.log" 2>&1
 '''
 
+# Libraries that every Linux desktop has (or that must come from the system: glibc, the X server's and the
+# GPU's). Everything else that Setup, Settings or the game load is shipped inside the AppImage.
+SYSTEM_LIBS = re.compile(r'^(linux-vdso|ld-linux|libc|libm|libdl|libpthread|librt|libresolv|libz|libstdc\+\+|libgcc_s|'
+                         r'libX11|libxcb|libXau|libXdmcp|libXext|libXrender|libfontconfig|libfreetype|libexpat|'
+                         r'libpng16|libbz2|libbrotli\w*|libbsd|libmd|libssl|libcrypto|libGL\w*|libEGL)\.')
+
+PYTHON_WRAPPER = '''#!/bin/sh
+# Bundled Python 3 with Tk for Setup and Settings, so the system needs neither.
+here=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
+if [ -z "${HITZ_ORIG_LD_LIBRARY_PATH+x}" ]; then
+  HITZ_ORIG_LD_LIBRARY_PATH=${LD_LIBRARY_PATH:-}
+  export HITZ_ORIG_LD_LIBRARY_PATH
+fi
+LD_LIBRARY_PATH="$here/lib${HITZ_ORIG_LD_LIBRARY_PATH:+:$HITZ_ORIG_LD_LIBRARY_PATH}"
+PYTHONHOME=$here PYTHONNOUSERSITE=1 PYTHONDONTWRITEBYTECODE=1
+TCL_LIBRARY=$here/tcltk/tcl8.6 TK_LIBRARY=$here/tcltk/tk8.6
+export LD_LIBRARY_PATH PYTHONHOME PYTHONNOUSERSITE PYTHONDONTWRITEBYTECODE TCL_LIBRARY TK_LIBRARY
+exec "$here/bin/python3.12" -s "$@"
+'''
+
+
+def shared_deps(path):
+    """name -> resolved path for each library `path` loads that is not a system one."""
+    out = subprocess.check_output(['ldd', str(path)], text=True)
+    deps = {}
+    for name, target in re.findall(r'^\s*(\S+) => (/\S+)', out, re.M):
+        if not SYSTEM_LIBS.match(name):
+            deps[name] = Path(target).resolve()
+    missing = re.findall(r'^\s*(\S+) => not found', out, re.M)
+    if missing:
+        raise SystemExit(f'{path}: missing {missing}')
+    return deps
+
+
+def bundle_python(root):
+    """Python 3.12 (the build machine's), its standard library and Tcl/Tk, under root/python."""
+    py = root / 'python'
+    stdlib = Path('/usr/lib/python3.12')
+    shutil.copytree(stdlib, py / 'lib/python3.12', symlinks=False, ignore=shutil.ignore_patterns(
+        '__pycache__', 'test', 'tests', 'idlelib', 'turtledemo', 'ensurepip', 'lib2to3', 'pydoc_data',
+        'config-3.12-*', 'dist-packages', 'site-packages', 'EXTERNALLY-MANAGED'))
+    (py / 'bin').mkdir(parents=True)
+    shutil.copy2(Path('/usr/bin/python3.12').resolve(), py / 'bin/python3.12')
+    wrapper = py / 'bin/python3'
+    wrapper.write_text(PYTHON_WRAPPER)
+    wrapper.chmod(0o755)
+    libs = {}
+    for module in (py / 'lib/python3.12/lib-dynload').glob('_tkinter*.so'):
+        libs.update(shared_deps(module))
+    for path in list(libs.values()):
+        libs.update(shared_deps(path))
+    if not any(name.startswith('libtk8') for name in libs):
+        raise SystemExit('Tk not found: install python3-tk on the build machine')
+    (py / 'lib').mkdir(exist_ok=True)
+    for name, path in libs.items():
+        shutil.copy2(path, py / 'lib' / name)
+    shutil.copytree('/usr/share/tcltk', py / 'tcltk', symlinks=False)
+    for license_file in ('/usr/share/doc/python3.12/copyright', '/usr/share/doc/tcl8.6/copyright', '/usr/share/doc/tk8.6/copyright'):
+        if Path(license_file).is_file():
+            (root / 'player/LICENSES').mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(license_file, root / 'player/LICENSES' / (Path(license_file).parent.name + '-copyright.txt'))
+    return sorted(libs)
+
+
+def bundle_7zip(root):
+    """7-Zip for the texture pack, found on PATH as 7zz."""
+    tools = root / 'tools'
+    (tools / '7zip').mkdir(parents=True)
+    for name in ('7z', '7z.so'):
+        shutil.copy2(Path('/usr/lib/7zip') / name, tools / '7zip' / name)
+    (tools / 'bin').mkdir()
+    launcher = tools / 'bin/7zz'
+    launcher.write_text('#!/bin/sh\nexec "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/7zip/7z" "$@"\n')
+    launcher.chmod(0o755)
+    if Path('/usr/share/doc/7zip/copyright').is_file():
+        (root / 'player/LICENSES').mkdir(parents=True, exist_ok=True)
+        shutil.copyfile('/usr/share/doc/7zip/copyright', root / 'player/LICENSES/7zip-copyright.txt')
+
+
 def package_appimage(root, output, version, tool, runtime, project):
     shutil.copyfile(project / 'native/installer/linux/appimage.py', root / 'appimage.py')
+    bundle_python(root)
+    bundle_7zip(root)
     app_run = root / 'AppRun'
     app_run.write_text('''#!/bin/sh
 set -eu
@@ -97,7 +183,10 @@ if [ -n "${APPIMAGE:-}" ]; then
   HITZ_SETUP_DIR=$(dirname -- "$APPIMAGE")
   export HITZ_SETUP_DIR
 fi
-exec python3 "$root/appimage.py" "$@"
+# Everything Setup, Settings and the game need is inside: Python with Tk, 7-Zip and the player's libraries.
+PATH="$root/python/bin:$root/tools/bin:$PATH"
+export PATH
+exec "$root/python/bin/python3" "$root/appimage.py" "$@"
 ''')
     app_run.chmod(0o755)
     (root / 'nhl-hitz-2003.desktop').write_text(
@@ -109,23 +198,14 @@ exec python3 "$root/appimage.py" "$@"
     artifact = output / f'NHLHitz2003-{version}-Standalone.AppImage'
     subprocess.run([str(tool), '--runtime-file', str(runtime), '--no-appstream', str(root), str(artifact)],
                    env=dict(os.environ, ARCH='x86_64', APPIMAGE_EXTRACT_AND_RUN='1'), check=True)
-    sdk_manifest = output / 'recomplauncher.json'
+    # RecompLauncher archive: the same AppImage and the launcher's manifest, nothing else.
+    sdk_manifest = root.parent / 'recomplauncher.json'
     sdk_manifest.write_text(json.dumps(manifest('linux'), indent=2) + '\n')
-    prepare = output / 'prepare-game.sh'
-    prepare.write_text('''#!/bin/sh
-set -eu
-root=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
-export APPIMAGE_EXTRACT_AND_RUN=1
-exec "$root/NHLHitz2003.AppImage" --prepare --game "$1"
-''')
-    prepare.chmod(0o755)
     archive = output / f'NHLHitz2003-{version}-Linux-x64.tar.gz'
     with tarfile.open(archive, 'w:gz') as tar:
         tar.add(artifact, arcname='NHLHitz2003.AppImage')
         tar.add(sdk_manifest, arcname=sdk_manifest.name)
-        tar.add(prepare, arcname=prepare.name)
-    digest = hashlib.sha256(archive.read_bytes()).hexdigest()
-    (output / (archive.name + '.sha256')).write_text(f'{digest}  {archive.name}\n')
+    print(archive, archive.stat().st_size, hashlib.sha256(archive.read_bytes()).hexdigest())
     return artifact
 
 
@@ -209,6 +289,13 @@ else: gui(b)
             metadata['sdl3_sha256'] = hashlib.sha256(args.sdl3_lib.read_bytes()).hexdigest()
         elif 'libSDL2' in needed:
             metadata['sdl2'] = 'system library'
+        # libepoxy and libpng ship beside the player too (RUNPATH $ORIGIN), so only the GPU driver comes
+        # from the system.
+        out = subprocess.check_output(['ldd', str(source / 'native/build-linux/nhl_hitz_2003_recomp')], text=True)
+        for name, target in re.findall(r'^\s*(libepoxy\.so\.\d+|libpng16\.so\.\d+) => (/\S+)', out, re.M):
+            shutil.copy2(Path(target).resolve(), binary.parent / name)
+        if 'libepoxy' in needed and not (binary.parent / 'libepoxy.so.0').is_file():
+            raise SystemExit('libepoxy.so.0 not found on the build machine')
         binary.chmod(0o755)
         metadata['player_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest()
         versions = re.findall(r'GLIBC_(\d+)\.(\d+)', subprocess.check_output(['readelf', '--version-info', str(binary)], text=True))
@@ -255,13 +342,12 @@ Optional hi-res: place the existing shared texture.bin beside Setup to avoid
 downloading it. Otherwise Setup downloads it with resume support.
 
 Run play.sh to play, settings.sh to configure. F1 opens in-game settings.
-Requires x86-64 Linux, glibc 2.39+, libepoxy, libpng16, and an OpenGL 3.3 driver. SDL3 is included.
+Requires x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver. Nothing else needs installing:
+SDL3, libepoxy, libpng, Python with Tk (for Setup and Settings) and 7-Zip (for the texture pack) are included.
 Controllers: Xbox, PlayStation, Switch and most other pads work (SDL3). If Steam is running with Steam Input
 on, it can take the pad away from the game: turn Steam Input off for that controller, or close Steam.
 Hold Back (Share) and press Start (Options) on a pad to open the in-game settings, like F1.
 Hi-res DDS formats may require additional GPU capabilities.
-Debian 13 / Ubuntu 24.04+: sudo apt install libepoxy0 libpng16-16t64 python3-tk 7zip
-Fedora 41+: sudo dnf install libepoxy libpng python3-tkinter 7zip
 Portable: everything the game writes (saves, settings, keymap, logs, caches, the download cache) is in the
 "data" folder inside the install folder. Copy or delete the install folder as one piece. Files that
 older versions kept in ~/.local/share/nhlhitz2003 are moved there on the first start (the newer copy of a
@@ -272,8 +358,8 @@ Enable hi-res in settings.sh or F1 with render scale 2x or greater.
 There is no uninstaller: delete the install folder to remove the game. If you made menu entries, delete the
 two NHL Hitz 20-03 .desktop files in ~/.local/share/applications as well.
 Setup can update or repair an existing installation in place.
-Menu repair (no reinstall): python3 install-shortcuts.py
-Run Setup and menu repair as your normal desktop user, without sudo.
+Menu repair (no reinstall): run the AppImage with --setup.
+Run Setup as your normal desktop user, without sudo.
 ''')
         if args.appimagetool:
             readme = player / 'README-LINUX.txt'
@@ -292,13 +378,8 @@ Run Setup and menu repair as your normal desktop user, without sudo.
                 with tarfile.open(fileobj=target, mode='w:gz') as tar:
                     for path in sorted(root.iterdir()):
                         tar.add(path, arcname=path.name)
-        sha = hashlib.sha256(artifact.read_bytes()).hexdigest()
-        (output / (artifact.name + '.sha256')).write_text(f'{sha}  {artifact.name}\n')
-        metadata.update(installer_sha256=sha, installer_bytes=artifact.stat().st_size)
-        (output / 'build-info.json').write_text(json.dumps(metadata, indent=2))
-        shutil.copyfile(player / 'README-LINUX.txt', output / 'README-LINUX.txt')
-        shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', output / 'NHLHitz2003-Repair-Menu.py')
-        print(artifact, artifact.stat().st_size, sha)
+        # The output is only the release files: the AppImage and the tar.gz (or the .run without appimagetool).
+        print(artifact, artifact.stat().st_size, hashlib.sha256(artifact.read_bytes()).hexdigest())
 
 if __name__ == '__main__':
     main()

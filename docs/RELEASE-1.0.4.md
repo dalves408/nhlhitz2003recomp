@@ -55,14 +55,17 @@ that already exists is left alone, so players who turned VSync off keep their ch
 | --- | --- |
 | `NHLHitz2003-Setup-1.0.4.exe` | `96e233ce0ac5b168a05863e82e7b005518ab219948a8a1f3195357d1d36d9c3c` |
 | `NHLHitz2003-1.0.4-Windows-x64.zip` | `2da94e95cf909eacd8ba2fc6c95aee7696dceb13264b820b57a1b14536a07f35` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `e991d7b85464a60254ad240afe6de6d6f9a64962ba8a321f026d1bd78e0a3ed8` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `112da44b148036df6b6b99b06a288155ac4e598b930faa5f9aa3d1608625527c` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `d312b23cb19fc6383ef520fd8de8b269bce2f2470abbe4c19248261d8be698c0` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `47b73b40483d2b84ebf13a6e63e9fc0f2d8d53d17dfb84cb7d6cab1bc85acf10` |
 
-The Linux files need x86-64 Linux with glibc 2.38 or newer, libepoxy, libpng16 and an OpenGL 3.3 driver; SDL3
-3.4.20 is included (`libSDL3.so.0` beside the player, with its license).
+Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
+The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
+else. Python 3.12 with Tk (for Setup and Settings), SDL3 3.4.20, libepoxy, libpng and 7-Zip (for the texture
+pack) are inside, with their licenses. 1.0.3 needed the system's Python and Tk, and Setup stopped with
+"No module named 'tkinter'" where `python3-tk` was not installed.
 
-**RecompLauncher on Linux:** the launcher unpacks the tar.gz into its own folder, and `prepare-game.sh` imports the
-game into the AppImage's game folder as in 1.0.3. When the AppImage runs from a folder that has
+**RecompLauncher on Linux:** the launcher unpacks the tar.gz into its own folder and runs
+`NHLHitz2003.AppImage --prepare --game <disc>` to import the game into the AppImage's game folder. When the AppImage runs from a folder that has
 `recomplauncher.json` beside it, saves, settings and logs go to that folder's `data` (where the manifest points,
 `{install}/data`); everywhere else they go to `<game folder>/data`. An update through the launcher needs no
 re-import.
@@ -84,14 +87,16 @@ Done on the build PC:
 - Linux SDL3 player in WSLg (software OpenGL), 30 s: SDL3 audio through PulseAudio, OpenGL 4.5, pointer hidden,
   `libSDL3.so.0` loaded from beside the player, only the portable data folder written (`vsync=1`).
 
-- Linux packages: both SHA-256 files verify; the tar.gz holds the AppImage, `recomplauncher.json` (0 schema
-  errors) and `prepare-game.sh`; the AppImage holds the SDL3 player with `libSDL3.so.0` and its license, the
+- Linux packages: the tar.gz holds only the AppImage and `recomplauncher.json`; the AppImage holds the SDL3 player with `libSDL3.so.0` and its license, the
   portable `play.sh`, and no `uninstall.py`, game data or debug files.
 - End to end in throwaway homes, with the real extracted game: the Standalone AppImage (`--prepare` into an empty
-  folder, then `--play` for 30 s) and the RecompLauncher layout (unpacked tar.gz, `prepare-game.sh`, then `--play`).
+  folder, then `--play` for 30 s) and the RecompLauncher layout (unpacked tar.gz, `--prepare`, then `--play`).
   Both imported 484 game files, started with SDL3 audio and OpenGL, and wrote saves, settings (`vsync=1`), logs and
   cache only to the expected `data` folder; nothing went to `~/.local/share` or `~/.cache`.
 
+- The final AppImage with the system's Python, Tk/Tcl, 7-Zip, libepoxy, libXft and libXss hidden: the Setup
+  window opens, the Settings window opens, `--prepare` imports the real game, `--play` runs 25 s with sound, and
+  Python, Tk, 7-Zip and the player's libraries all load from inside the AppImage.
 - Rumble in the game (no pad attached, so the host call fails with "not connected"): from a fresh start a hit in an
   Exhibition game sent a full-strength pulse to pad 1, and turning Vibration on under Options > Controllers sent the
   test pulse to pad 1. The game's per-pad vibration flag was on from the start.

@@ -30,10 +30,11 @@ python3 /mnt/c/Recomp/NHLHitz03/scripts/build_linux_test_installer.py \
 
 The `.run` contains the stripped player, shaders, settings app, wizard and
 metadata. No original game data, ISO, sample disc, demo texture data, debug kit,
-symbol archive, or real texture payload is distributed. Runtime dependencies
-remain system packages: Python/Tk, libepoxy, libpng16, and optional 7-Zip (SDL3 ships beside
-the player as `libSDL3.so.0`, from `--sdl3-lib`; the builder stops if an SDL3 player has none)
-for textures. The Ubuntu 24.04 build requires glibc 2.39 or newer conservatively.
+symbol archive, or real texture payload is distributed. The AppImage carries
+everything except the GPU driver and glibc: Python 3.12 with Tcl/Tk and the X11 libraries Tk adds (copied from
+the build machine, which needs `python3-tk`), 7-Zip (`7zip` package) for textures, and libepoxy, libpng and
+SDL3 beside the player (`--sdl3-lib`; the builder stops if an SDL3 player has none). The output folder holds only
+the AppImage and the RecompLauncher tar.gz (AppImage + `recomplauncher.json`). glibc 2.38 or newer.
 Debian 13 and Fedora 41+ are targets; only Ubuntu/WSL validation is currently
 available. Do not claim certification on untested distributions.
 
@@ -93,9 +94,8 @@ refresh tools run with the normalized data directory. Setup refuses sudo
 sessions that would put entries into root's menu instead of the desktop user's.
 The user's precise Nobara desktop/environment is not yet confirmed.
 
-`install-shortcuts.py` is installed with the player. A standalone identical
-repair helper is published locally as `NHLHitz2003-Repair-Menu.py`; it opens a
-folder chooser when run without arguments. Repair replaces the two menu
+Menu entries are repaired by running the AppImage with `--setup` (1.0.4; the
+`.run` build still installs `install-shortcuts.py`). Repair replaces the two menu
 entries, backs up different old entries, refreshes caches, and updates the
 uninstall record. No ISO, texture extraction or reinstall is needed.
 
