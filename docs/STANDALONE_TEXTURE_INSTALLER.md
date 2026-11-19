@@ -14,8 +14,8 @@ retains its normal game registration and shortcuts.
    the 4x hi-res texture pack** checkbox in game Setup.
 2. Select the installed game folder. The addon accepts normal, debug and legacy
    executable names, requires game 1.0.1+, and suggests a registered installation,
-   an existing game in `C:\Games\NHL Hitz 2003` or the older default
-   `C:\Games\NHL Hitz 20-03`, else `C:\Games\NHL Hitz 2003`. Game Setup also supports fresh game installation
+   an existing game in `C:\Games\NHL Hitz 20-03` (game Setup 1.0.4 and later leaves no registration),
+   else `C:\Games\NHL Hitz 20-03`. Game Setup also supports fresh game installation
    from the user's own disc image or extracted files, as before.
 3. A valid texture.bin beside Setup is used offline. If absent, Setup says the
    pack will be downloaded. Interrupted/cancelled transfers keep their progress;

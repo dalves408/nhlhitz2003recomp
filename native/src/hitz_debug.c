@@ -59,7 +59,7 @@ void hitz_debug_init(void)
 {
     XrDbgConfig cfg;
     memset(&cfg, 0, sizeof cfg);
-    cfg.game_name = "NHL Hitz 2003";
+    cfg.game_name = "NHL Hitz 20-03";
     cfg.data_folder = "NHLHitz2003";
     cfg.build_tag = HITZ_DEBUG_TAG;
     cfg.window_class = "NhlD3D11Backend";

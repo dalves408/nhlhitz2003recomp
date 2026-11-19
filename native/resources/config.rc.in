@@ -13,11 +13,11 @@ BEGIN
   BLOCK "040904b0"
   BEGIN
    VALUE "CompanyName", "dalves408/nhlhitz2003recomp"
-   VALUE "FileDescription", "NHL Hitz 2003 settings"
+   VALUE "FileDescription", "NHL Hitz 20-03 settings"
    VALUE "FileVersion", "@HITZ_PACKAGE_VERSION@.0"
    VALUE "InternalName", "config"
    VALUE "OriginalFilename", "config.exe"
-   VALUE "ProductName", "NHL Hitz 2003"
+   VALUE "ProductName", "NHL Hitz 20-03"
    VALUE "ProductVersion", "@HITZ_PACKAGE_VERSION@"
   END
  END

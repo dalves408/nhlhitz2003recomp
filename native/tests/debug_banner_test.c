@@ -28,7 +28,7 @@ int main(void)
 {
     WNDCLASSA wc={0};wc.lpfnWndProc=fixture;wc.hInstance=GetModuleHandleA(NULL);wc.lpszClassName="HitzBannerFixture";
     CHECK(RegisterClassA(&wc));
-    show_banner("DEBUG BUILD","NHL Hitz 2003 v1.0.1 (debug)","Queued until the game window exists",5000,RGB(255,122,0));
+    show_banner("DEBUG BUILD","NHL Hitz 20-03 v1.0.1 (debug)","Queued until the game window exists",5000,RGB(255,122,0));
     CHECK(!hitz_banner_window&&hitz_banner_pending);
     HWND h=CreateWindowA(wc.lpszClassName,"Banner test",WS_OVERLAPPEDWINDOW,100,100,656,519,NULL,NULL,wc.hInstance,NULL);CHECK(h);
     hitz_debug_banner_attach(h);contained(h);

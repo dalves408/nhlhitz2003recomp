@@ -316,7 +316,7 @@ static int import_game(const WCHAR *source,const WCHAR *destination)
     if(folder){
         if(!find_root(source,root)){puts("ERROR default.xbe was not found.");return 4;}
         swprintf_s(xbe,MAX_PATH,L"%s\\default.xbe",root);
-        if(!xbe_ok(xbe)){puts("ERROR This is not the supported NHL Hitz 2003 Xbox USA executable.");return 4;}
+        if(!xbe_ok(xbe)){puts("ERROR This is not the supported NHL Hitz 20-03 Xbox USA executable.");return 4;}
         if(!check){WCHAR target[MAX_PATH];
             if(!canonical_directory(root,full_source)||!canonical_directory(g_dest,target)||overlaps(full_source,target)){
                 puts("ERROR Source and destination folders must be separate.");return 6;}}
@@ -328,7 +328,7 @@ static int import_game(const WCHAR *source,const WCHAR *destination)
         g_image_size=(unsigned long long)size.QuadPart;
         if(!find_xdvdfs(&rs,&rsz)){puts("ERROR This is not an Xbox disc image.");return 3;}
         g_hash_only=1;walk(rs,rsz,0,"",0);
-        if(g_err || !g_xbe_verified){puts("ERROR This is not the supported NHL Hitz 2003 Xbox USA disc image.");return 4;}
+        if(g_err || !g_xbe_verified){puts("ERROR This is not the supported NHL Hitz 20-03 Xbox USA disc image.");return 4;}
         g_hash_only=0;g_check_only=1;g_found=0;memset(g_found_flag,0,sizeof g_found_flag);walk(rs,rsz,0,"",0);
         if(g_err||!files_complete()){puts("ERROR The source image is damaged or incomplete.");return 5;}
     }

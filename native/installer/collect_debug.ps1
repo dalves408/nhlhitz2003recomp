@@ -1,10 +1,10 @@
 # Packs the debug build's files into one zip on the Desktop: logs, crash/hang dumps, settings.
-# Started from the Start menu shortcut "NHL Hitz 2003 - Collect debug files".
+# Started from the Start menu shortcut "NHL Hitz 20-03 - Collect debug files".
 param([string]$OutputDirectory = [Environment]::GetFolderPath('Desktop'))
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $quiet = [bool]$env:NHL_COLLECT_QUIET   # developer use: no dialogs
-function Say($text, $icon) { if ($quiet) { Write-Output $text } else { [System.Windows.Forms.MessageBox]::Show($text, 'NHL Hitz 2003 debug', 'OK', $icon) | Out-Null } }
+function Say($text, $icon) { if ($quiet) { Write-Output $text } else { [System.Windows.Forms.MessageBox]::Show($text, 'NHL Hitz 20-03 debug', 'OK', $icon) | Out-Null } }
 $base = Join-Path $env:LOCALAPPDATA 'NHLHitz2003'
 $dbg = Join-Path $base 'debug'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'

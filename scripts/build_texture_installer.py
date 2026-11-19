@@ -84,7 +84,7 @@ def main():
     files.write_text(''.join(
         f'Source: "{source/Path(rel)}"; DestDir: "{{app}}\\texture_pack\\{Path(rel).parent}"; Flags: ignoreversion\n'
         for rel, _, _ in rows), encoding='utf-8-sig', newline='\n')
-    info = dict(product='NHL Hitz 2003 Hi-Res Textures', version=args.version,
+    info = dict(product='NHL Hitz 20-03 Hi-Res Textures', version=args.version,
                 minimum_game_version='1.0.1', format='DDS', upscale=4, files=len(rows),
                 installer_compression='lzma2/max', solid_compression=True,
                 install_mode='extract-only', creates_uninstaller=False,
@@ -95,7 +95,7 @@ def main():
     (metadata/'pack-info.json').write_text(json.dumps(info, indent=2)+'\n', encoding='utf-8')
     readme = metadata/'README.txt'
     readme.write_text(
-        f'NHL Hitz 2003 - 4x Hi-Res DDS Textures {args.version}\n\n'
+        f'NHL Hitz 20-03 - 4x Hi-Res DDS Textures {args.version}\n\n'
         'Open config.exe: set Render Scale to 2x or higher, enable Use the hi-res\n'
         'textures on the Textures tab, then Save.\n\n'
         'Or press F1 in the game: set Render Scale to 2x or higher and turn\n'

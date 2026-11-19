@@ -424,7 +424,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 #ifdef NHL_RELEASE
     if(!player_init()){
-        MessageBoxA(NULL,"The game could not open its installation or your local data folder.","NHL Hitz 2003",MB_ICONERROR);
+        MessageBoxA(NULL,"The game could not open its installation or your local data folder.","NHL Hitz 20-03",MB_ICONERROR);
         return 1;
     }
 #endif
@@ -443,7 +443,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     setvbuf(stderr, NULL, _IONBF, 0);
 #endif
 
-    printf("=== NHL Hitz 2003 - Static Recompilation ===\n");
+    printf("=== NHL Hitz 20-03 - Static Recompilation ===\n");
     printf("Loading XBE...\n");
 
     /* Install VEH handler (first handler in chain) */
@@ -464,7 +464,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     if (!load_xbe(YOUR_GAME_XBE_PATH, &xbe_data, &xbe_size)) {
         MessageBoxA(NULL, "Failed to load default.xbe.\n"
 #ifdef NHL_RELEASE
-                    "Run Setup to import your NHL Hitz 2003 USA disc image or game folder.",
+                    "Run Setup to import your NHL Hitz 20-03 USA disc image or game folder.",
 #else
                     "Place the game files in the 'game' subdirectory.",
 #endif

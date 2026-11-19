@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""NHL Hitz 2003 - Settings (Linux port of native/config/config.c).
+"""NHL Hitz 20-03 - Settings (Linux port of native/config/config.c).
 Reads and writes the same settings.ini the Linux game uses:
 <install folder>/data/settings.ini (NHLHITZ2003_DATA; older versions used ~/.local/share/nhlhitz2003),
 sections [display] and [textures], and keymap.ini beside it ([keys], Windows virtual-key codes,
@@ -97,7 +97,7 @@ def nearest(values, v):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("NHL Hitz 2003 - Settings"); root.geometry("600x590"); root.resizable(False, False)
+        root.title("NHL Hitz 20-03 - Settings"); root.geometry("600x590"); root.resizable(False, False)
         icon = os.path.expanduser("~/.local/share/icons/hicolor/64x64/apps/nhlhitz2003.png")
         if os.path.exists(icon):
             self._icon = tk.PhotoImage(file=icon); root.iconphoto(True, self._icon)

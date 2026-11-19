@@ -994,9 +994,9 @@ static int init_window_and_device(void)
     RegisterClassA(&wc);
     g.hwnd = CreateWindowExA(0, wc.lpszClassName, 
 #ifdef NHL_RELEASE
-        "NHL Hitz 2003",
+        "NHL Hitz 20-03",
 #else
-        "NHL Hitz 2003 - D3D11 back end",
+        "NHL Hitz 20-03 - D3D11 back end",
 #endif
 
                              WS_OVERLAPPEDWINDOW | WS_VISIBLE, 100, 100, 656, 519,
@@ -4478,7 +4478,7 @@ static void be_flip(void)
             }
             if (gp >= 0) snprintf(gb, sizeof gb, "%ld%%", (long)gp);
             else snprintf(gb, sizeof gb, "%s", gp == -2 ? "n/a" : "...");
-            snprintf(tb, sizeof tb, "NHL Hitz 2003 - D3D11 | FPS: %.1f | CPU: %d%% | GPU: %s | draws/frame: %.0f",
+            snprintf(tb, sizeof tb, "NHL Hitz 20-03 - D3D11 | FPS: %.1f | CPU: %d%% | GPU: %s | draws/frame: %.0f",
                      (g.flips - f_last) / secs, cpu_pct, gb,
                      (g.flips - f_last) ? (double)(g.draws - d_last) / (g.flips - f_last) : 0.0);
             SetWindowTextA(g.hwnd, tb);

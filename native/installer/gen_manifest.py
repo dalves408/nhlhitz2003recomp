@@ -15,7 +15,7 @@ def generate(source, output):
     certificate, = struct.unpack_from('<I', xbe, 0x118)
     offset = certificate-base
     if offset < 0 or offset+12 > len(xbe) or struct.unpack_from('<I', xbe, offset+8)[0] != 0x4D57000B:
-        raise ValueError('Expected NHL Hitz 2003 USA, title ID 0x4D57000B')
+        raise ValueError('Expected NHL Hitz 20-03 USA, title ID 0x4D57000B')
     skip = {'default_analysis.json', '.hitz-import-complete'}
     files = sorted((p.relative_to(source).as_posix(), p.stat().st_size)
                    for p in source.rglob('*') if p.is_file() and p.name not in skip)

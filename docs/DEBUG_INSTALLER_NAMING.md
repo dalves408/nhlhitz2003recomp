@@ -10,7 +10,7 @@ Windows CMake builds now select their output name from `HITZ_DEBUGKIT`:
 The CMake target remains `nhl_hitz_2003_recomp`, so build commands do not change.
 PE OriginalFilename/InternalName, launchers and installer shortcuts use the
 new names. The debug startup banner and log include the configured
-`HITZ_PACKAGE_VERSION`, for example `NHL Hitz 2003 v1.0.2 (debug)`.
+`HITZ_PACKAGE_VERSION`, for example `NHL Hitz 20-03 v1.0.2 (debug)`.
 
 Debug banners are clipped child windows of the game client area. Startup is
 queued until the renderer creates its window. The popup follows movement,

@@ -37,7 +37,7 @@ for textures. The Ubuntu 24.04 build requires glibc 2.39 or newer conservatively
 Debian 13 and Fedora 41+ are targets; only Ubuntu/WSL validation is currently
 available. Do not claim certification on untested distributions.
 
-Choose a new or existing NHL Hitz 2003 folder. Setup verifies installed
+Choose a new or existing NHL Hitz 20-03 folder. Setup verifies installed
 `game_files` and skips the disc selection and import when they are valid.
 Existing nonempty `texture_pack` folders are kept without downloading or
 extracting textures. If game data is missing or fails validation, supply a

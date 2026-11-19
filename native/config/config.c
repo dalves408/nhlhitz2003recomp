@@ -374,7 +374,7 @@ static void do_reset(void)
 static int do_save(void)
 {
     if (!save_video() || !save_keys() || !save_textures()) {
-        MessageBoxA(s_main, "The settings could not be saved.", "NHL Hitz 2003", MB_ICONERROR);
+        MessageBoxA(s_main, "The settings could not be saved.", "NHL Hitz 20-03", MB_ICONERROR);
         return 0;
     }
     s_dirty = 0;
@@ -548,7 +548,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         break;
     case WM_CLOSE:
         if (s_dirty) {
-            int r = MessageBoxA(h, "Save your changes before closing?", "NHL Hitz 2003", MB_YESNOCANCEL | MB_ICONQUESTION);
+            int r = MessageBoxA(h, "Save your changes before closing?", "NHL Hitz 20-03", MB_YESNOCANCEL | MB_ICONQUESTION);
             if (r == IDCANCEL) return 0;
             if (r == IDYES && !do_save()) return 0;
         }
@@ -584,7 +584,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     wc.lpszClassName = "NhlHitz2003Config";
     RegisterClassA(&wc);
     AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, FALSE);
-    CreateWindowExA(0, wc.lpszClassName, "NHL Hitz 2003 - Settings",
+    CreateWindowExA(0, wc.lpszClassName, "NHL Hitz 20-03 - Settings",
                     WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX | WS_VISIBLE,
                     CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top, NULL, NULL, inst, NULL);
     ShowWindow(s_main, show);

@@ -36,7 +36,7 @@ __HITZ_DEMO_ARCHIVE__
 '''
 
 DEMO_LAUNCH = '''#!/bin/sh
-exec python3 -c 'import tkinter as t; from tkinter import messagebox; r=t.Tk(); r.withdraw(); messagebox.showinfo("NHL Hitz 2003 — Demo", "Installation worked!\\n\\nThis is a placeholder, not the game."); r.destroy()'
+exec python3 -c 'import tkinter as t; from tkinter import messagebox; r=t.Tk(); r.withdraw(); messagebox.showinfo("NHL Hitz 20-03 — Demo", "Installation worked!\\n\\nThis is a placeholder, not the game."); r.destroy()'
 '''
 
 
@@ -48,7 +48,7 @@ def main():
         (payload / 'texture_pack/players').mkdir(parents=True)
         (payload / 'texture_pack/arenas').mkdir(parents=True)
         (payload / 'launch-demo.sh').write_text(DEMO_LAUNCH, newline='\n')
-        (payload / 'GAME-DEMO.txt').write_text('NHL Hitz 2003 Linux installer demo. No game content.\n')
+        (payload / 'GAME-DEMO.txt').write_text('NHL Hitz 20-03 Linux installer demo. No game content.\n')
         for name in ('players/sample-player.dds', 'arenas/sample-ice.dds'):
             (payload / 'texture_pack' / name).write_bytes(b'')
         (payload / 'texture_pack/DEMO.txt').write_text('Empty placeholder DDS files. Not usable textures.\n')
@@ -91,7 +91,7 @@ def main():
         artifact.write_bytes(LAUNCHER.encode() + buffer.getvalue())
         sha = hashlib.sha256(artifact.read_bytes()).hexdigest()
         (OUT / (artifact.name + '.sha256')).write_text(f'{sha}  {artifact.name}\n')
-        (OUT / 'README.txt').write_text('''NHL Hitz 2003 — Linux installer demo
+        (OUT / 'README.txt').write_text('''NHL Hitz 20-03 — Linux installer demo
 
 One .run for Debian/Ubuntu and Fedora (Python 3.9+).
 No game, real textures, or downloads. Uses the existing game icon.
@@ -111,14 +111,14 @@ Dependencies if missing:
   Fedora: sudo dnf install python3 python3-tkinter 7zip
 
 No sudo needed to run the installer. Use a normal desktop session.
-Default: ~/Games/NHL Hitz 2003 Demo. An empty folder is required.
+Default: ~/Games/NHL Hitz 20-03 Demo. An empty folder is required.
 The sample ISO has a real XDVDFS directory with a non-game stub file.
 Real sources are checked using the Windows supported-file sizes and XBE hash.
 The demo never copies real game data. It creates game_files placeholders.
 The small sample .bin is really extracted with 7-Zip and verified.
 Texture and menu-shortcut checkboxes are functional.
 The finish screen can open the folder. Its launch-demo.sh opens a confirmation.
-Remove it with: python3 "~/Games/NHL Hitz 2003 Demo/remove-demo.py"
+Remove it with: python3 "~/Games/NHL Hitz 20-03 Demo/remove-demo.py"
 (Use the full path to your home directory in place of ~ inside quotes.)
 Removal preserves added or modified files. No system package registration.
 

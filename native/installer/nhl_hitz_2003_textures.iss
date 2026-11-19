@@ -30,7 +30,7 @@
 
 [Setup]
 AppId={{{#PackGuid}}
-AppName=NHL Hitz 2003 Hi-Res Textures
+AppName=NHL Hitz 20-03 Hi-Res Textures
 AppVersion={#PackVersion}
 AppPublisher=dalves408/nhlhitz2003recomp
 AppPublisherURL=https://github.com/dalves408/nhlhitz2003recomp
@@ -64,11 +64,11 @@ WizardStyle=modern
 
 [Messages]
 #ifdef DownloadBuild
-WelcomeLabel2=Add the 4x hi-res textures to NHL Hitz 2003.%n%nSetup uses texture.bin beside this EXE if available. Otherwise it downloads the pack. Interrupted downloads can be resumed by running Setup again.%n%nRequires game version 1.0.1 or newer.
+WelcomeLabel2=Add the 4x hi-res textures to NHL Hitz 20-03.%n%nSetup uses texture.bin beside this EXE if available. Otherwise it downloads the pack. Interrupted downloads can be resumed by running Setup again.%n%nRequires game version 1.0.1 or newer.
 #else
-WelcomeLabel2=Extract the 4x hi-res textures into your NHL Hitz 2003 game folder.%n%nRequires game version 1.0.1 or newer.
+WelcomeLabel2=Extract the 4x hi-res textures into your NHL Hitz 20-03 game folder.%n%nRequires game version 1.0.1 or newer.
 #endif
-SelectDirLabel3=Choose your installed NHL Hitz 2003 game folder.
+SelectDirLabel3=Choose your installed NHL Hitz 20-03 game folder.
 ButtonInstall=&Extract
 ReadyLabel1=Ready to extract the hi-res texture pack.
 ReadyLabel2a=Click Extract to continue, or Back to choose another game folder.
@@ -116,9 +116,7 @@ begin
     if RegQueryStringValue(HKLM, GameKey, 'Inno Setup: App Path', Dir) then
       if GameExists(RemoveBackslashUnlessRoot(Dir)) then
         Result := RemoveBackslashUnlessRoot(Dir);
-  { Game Setup 1.0.4 and later is portable and leaves no registry entry: look in the default folders. }
-  if (Result = '') and GameExists('C:\Games\NHL Hitz 2003') then
-    Result := 'C:\Games\NHL Hitz 2003';
+  { Game Setup 1.0.4 and later is portable and leaves no registry entry: look in the default folder. }
   if (Result = '') and GameExists('C:\Games\NHL Hitz 20-03') then
     Result := 'C:\Games\NHL Hitz 20-03';
 end;
@@ -126,7 +124,7 @@ end;
 function GameDir(Param: String): String;
 begin
   Result := FindGameDir;
-  if Result = '' then Result := 'C:\Games\NHL Hitz 2003';
+  if Result = '' then Result := 'C:\Games\NHL Hitz 20-03';
 end;
 
 function SupportedGame(Exe: String): Boolean;
@@ -141,11 +139,11 @@ function CheckGame(Dir: String): String;
 begin
   Result := '';
   if not GameExists(Dir) then
-    Result := 'Choose the installed NHL Hitz 2003 game folder (normal or debug build).'
+    Result := 'Choose the installed NHL Hitz 20-03 game folder (normal or debug build).'
   else if not (SupportedGame(Dir + '\nhl_hitz_2003.exe') or
                SupportedGame(Dir + '\nhl_hitz_2003-db.exe') or
                SupportedGame(Dir + '\nhl_hitz_2003_recomp.exe')) then
-    Result := 'This DDS texture add-on requires NHL Hitz 2003 version 1.0.1 or newer. Update the game first.';
+    Result := 'This DDS texture add-on requires NHL Hitz 20-03 version 1.0.1 or newer. Update the game first.';
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

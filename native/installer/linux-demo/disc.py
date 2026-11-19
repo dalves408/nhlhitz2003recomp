@@ -88,7 +88,7 @@ def validate(source, metadata, progress=lambda text: None, destination=None,
             if cancelled():
                 raise InterruptedError('Installation stopped. Run Setup again to retry.')
             if name.lower() not in index or index[name.lower()][1] != size:
-                raise ValueError('This source is incomplete or is not the supported NHL Hitz 2003 Xbox USA release. Missing or incorrect: ' + name)
+                raise ValueError('This source is incomplete or is not the supported NHL Hitz 20-03 Xbox USA release. Missing or incorrect: ' + name)
         location, size = index['default.xbe']
         if size > 32 * 1024 * 1024:
             raise ValueError('Invalid Xbox executable size.')

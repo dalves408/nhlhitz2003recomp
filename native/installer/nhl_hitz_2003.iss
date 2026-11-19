@@ -1,4 +1,4 @@
-; Inno Setup script for the NHL Hitz 2003 recompilation (Windows 10/11, 64-bit).
+; Inno Setup script for the NHL Hitz 20-03 recompilation (Windows 10/11, 64-bit).
 ; Build the player exe and the import tool first:
 ;   cmake -S native -B native/build-release -DNHL_RELEASE=ON
 ;   cmake --build native/build-release --config Release --target nhl_hitz_2003_recomp nhl_import nhl_config
@@ -17,7 +17,7 @@
 #define GameGuid "4C948091-6EB5-49DE-AE93-21EF35A8A0B3"
 #endif
 #ifndef GameShortcutName
-#define GameShortcutName "NHL Hitz 2003"
+#define GameShortcutName "NHL Hitz 20-03"
 #endif
 #ifndef GameMutexNames
 #define GameMutexNames "Local\NHLHitz2003Player,Local\NHLHitz2003Settings"
@@ -35,24 +35,23 @@
 
 [Setup]
 AppId={{{#GameGuid}}
-AppName=NHL Hitz 2003
+AppName=NHL Hitz 20-03
 AppVersion={#AppVersion}
 #ifdef TestBuild
-AppVerName=NHL Hitz 2003 {#AppVersion} - Test Build
+AppVerName=NHL Hitz 20-03 {#AppVersion} - Test Build
 #else
 #ifdef DebugBuild
-AppVerName=NHL Hitz 2003 {#AppVersion} - Debug Build
+AppVerName=NHL Hitz 20-03 {#AppVersion} - Debug Build
 #endif
 #endif
 AppPublisher=dalves408/nhlhitz2003recomp
 AppPublisherURL=https://github.com/dalves408/nhlhitz2003recomp
-DefaultDirName=C:\Games\NHL Hitz 2003
-DefaultGroupName=NHL Hitz 2003
+DefaultDirName=C:\Games\NHL Hitz 20-03
+DefaultGroupName=NHL Hitz 20-03
 DisableProgramGroupPage=yes
 ; Portable game: no uninstaller and no entry in Windows' Installed Apps. Everything lives in the install folder
 ; (saves and settings in its "data" folder); delete the folder to remove the game. A fresh install suggests
-; C:\Games\NHL Hitz 2003; an existing install is found there, in the folder older Setups suggested
-; (C:\Games\NHL Hitz 20-03), or where an older Setup recorded it, and its folder is
+; C:\Games\NHL Hitz 20-03; an existing install is found there or where an older Setup recorded it, and its folder is
 ; pre-filled. The folder page is always shown so it can be changed.
 DisableDirPage=no
 UsePreviousAppDir=no
@@ -77,7 +76,7 @@ ArchiveExtraction=enhanced/nopassword
 ExtraDiskSpaceRequired={#GameDataBytes}
 
 [Messages]
-WelcomeLabel2=This installs the NHL Hitz 2003 PC recompilation.%n%nThe game's own files are not included. You need your own copy of the Xbox disc: a disc image (.iso or .xiso) or a folder with the game's files. Setup will ask for it and copy the files it needs.
+WelcomeLabel2=This installs the NHL Hitz 20-03 PC recompilation.%n%nThe game's own files are not included. You need your own copy of the Xbox disc: a disc image (.iso or .xiso) or a folder with the game's files. Setup will ask for it and copy the files it needs.
 
 [Files]
 Source: "{#BuildDir}\{#GameExe}"; DestDir: "{app}"; Flags: ignoreversion
@@ -179,9 +178,6 @@ begin
   if RegQueryStringValue(HKCU, Key, 'Inno Setup: App Path', Dir) or
      RegQueryStringValue(HKLM, Key, 'Inno Setup: App Path', Dir) then
     Result := RemoveBackslashUnlessRoot(Dir);
-  if (Result = '') and GameFilesPresent('C:\Games\NHL Hitz 2003') then
-    Result := 'C:\Games\NHL Hitz 2003';
-  { the folder 1.0.0-1.0.3 Setups suggested; an install there is updated in place, never moved }
   if (Result = '') and GameFilesPresent('C:\Games\NHL Hitz 20-03') then
     Result := 'C:\Games\NHL Hitz 20-03';
 end;
@@ -279,9 +275,9 @@ procedure CreateUpdatePage;
 begin
   if VerRel = 0 then
     UpdatePage := CreateCustomPage(wpWelcome, 'This version is already installed',
-      'Setup found the same version of NHL Hitz 2003 on this computer.')
+      'Setup found the same version of NHL Hitz 20-03 on this computer.')
   else
-    UpdatePage := CreateCustomPage(wpWelcome, 'NHL Hitz 2003 is already installed',
+    UpdatePage := CreateCustomPage(wpWelcome, 'NHL Hitz 20-03 is already installed',
       'Setup found an existing installation of the game on this computer.');
   UpdY := 0;
   AddLine('Installed in:  ' + OldDir, False);
@@ -342,7 +338,7 @@ begin
     WizardForm.DirEdit.Text := OldDir;     { the installed game's folder is suggested }
     if OldVer <> '' then VerRel := CompareVer(OldVer, NewVer) else VerRel := -1;
     WizardForm.WelcomeLabel2.Caption :=
-      'NHL Hitz 2003 is already installed on this computer.' + #13#10#13#10 +
+      'NHL Hitz 20-03 is already installed on this computer.' + #13#10#13#10 +
       'Setup will show the installed version and this Setup''s version on the next page and ask you to confirm before it changes anything.';
     CreateUpdatePage;
   end;
@@ -381,10 +377,10 @@ begin
   else if UpdateMode and UpdateOnly and (CurPageID = wpFinished) then
   begin
     if VerRel = 0 then
-      WizardForm.FinishedLabel.Caption := 'NHL Hitz 2003 ' + NewVer + ' was repaired.' + #13#10#13#10 +
+      WizardForm.FinishedLabel.Caption := 'NHL Hitz 20-03 ' + NewVer + ' was repaired.' + #13#10#13#10 +
         'Your game files, saves and settings were kept.'
     else
-      WizardForm.FinishedLabel.Caption := 'NHL Hitz 2003 was updated to version ' + NewVer + '.' + #13#10#13#10 +
+      WizardForm.FinishedLabel.Caption := 'NHL Hitz 20-03 was updated to version ' + NewVer + '.' + #13#10#13#10 +
         'Your game files, saves and settings were kept.';
   end;
   if (CurPageID = wpFinished) and WantTexturePack and TexturePackInstalled then
@@ -401,10 +397,10 @@ begin
   if UpdateMode and GameFilesPresent(WizardDirValue) then
   begin
     if VerRel = 0 then
-      S := 'Repair NHL Hitz 2003 ' + NewVer + ' in:'
+      S := 'Repair NHL Hitz 20-03 ' + NewVer + ' in:'
     else
     begin
-      S := 'Update NHL Hitz 2003';
+      S := 'Update NHL Hitz 20-03';
       if OldVer <> '' then S := S + ' from version ' + OldVer;
       S := S + ' to version ' + NewVer + ' in:';
     end;
@@ -461,13 +457,13 @@ begin
   OtherBytes := 67108864; { program files, separate from texture storage }
   if not GameFilesPresent(WizardDirValue) then begin
     OtherBytes := OtherBytes + {#GameDataBytes};
-    if Trim(SrcEdit.Text) = '' then begin Result := 'Select your NHL Hitz 2003 USA disc image or game folder.'; Exit; end;
+    if Trim(SrcEdit.Text) = '' then begin Result := 'Select your NHL Hitz 20-03 USA disc image or game folder.'; Exit; end;
     ExtractTemporaryFile('nhl_import.exe');
-    WizardForm.StatusLabel.Caption := 'Checking your copy of NHL Hitz 2003...';
+    WizardForm.StatusLabel.Caption := 'Checking your copy of NHL Hitz 20-03...';
     if not Exec(ExpandConstant('{tmp}\nhl_import.exe'), '--check "' + Trim(SrcEdit.Text) + '"', '',
                 SW_HIDE, ewWaitUntilTerminated, Code) then Code := 99;
     if Code <> 0 then begin
-      Result := 'The source could not be verified. Select a complete NHL Hitz 2003 Xbox USA disc image or extracted folder. No game files are included with Setup.';
+      Result := 'The source could not be verified. Select a complete NHL Hitz 20-03 Xbox USA disc image or extracted folder. No game files are included with Setup.';
       Exit;
     end;
   end;
@@ -502,13 +498,13 @@ begin
       case Code of
         2: Msg := 'The disc image or folder could not be found.';
         3: Msg := 'That file is not an Xbox disc image.';
-        4: Msg := 'That is not the supported version of NHL Hitz 2003 (the Xbox USA release).';
+        4: Msg := 'That is not the supported version of NHL Hitz 20-03 (the Xbox USA release).';
         5: Msg := 'Some game files are missing or damaged. The dump may be incomplete.';
         6: Msg := 'The game files could not be written to the install folder.';
       else
         Msg := 'The game files could not be copied.';
       end;
-      MsgBox(Msg + #13#10#13#10 + 'NHL Hitz 2003 was installed but cannot start yet. ' +
+      MsgBox(Msg + #13#10#13#10 + 'NHL Hitz 20-03 was installed but cannot start yet. ' +
         'Run Setup again and select a correct disc image or folder.', mbError, MB_OK);
     end;
   end;

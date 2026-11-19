@@ -29,9 +29,9 @@ static BOOL g_controller_connected[XBOX_MAX_CONTROLLERS];
 
 /* SDL takes every pad that XInput does not already drive: an Xbox pad would
  * appear in both, so those stay with XInput. */
-static int sdlpad_wanted_pad(SDL_Gamepad *pad)
+static int sdlpad_wanted_type(SDL_GamepadType type)
 {
-    switch (SDL_GetGamepadType(pad)) {
+    switch (type) {
     case SDL_GAMEPAD_TYPE_XBOX360:
     case SDL_GAMEPAD_TYPE_XBOXONE:
         return 0;
@@ -39,7 +39,8 @@ static int sdlpad_wanted_pad(SDL_Gamepad *pad)
         return 1;
     }
 }
-#define SDLPAD_WANTED(pad)    sdlpad_wanted_pad(pad)
+#define SDLPAD_WANTED_TYPE(type) sdlpad_wanted_type(type)
+#define SDLPAD_WANTED(pad)    sdlpad_wanted_type(SDL_GetGamepadType(pad))
 #define SDLPAD_SLOT_FREE(slot) (!g_xi_ok[(slot)])
 #include "sdl3_pad.inc"
 
@@ -125,6 +126,11 @@ static void ensure_init(void)
         }
         set_sdl_hints();
         sdlpad_init();
+        /* Which port each controller landed on: the game sends rumble to the port it reads
+         * the player from, so a pad on an unexpected port is visible in the log. */
+        fprintf(stderr, "[PAD] XInput pads at start: port 1 %s, port 2 %s, port 3 %s, port 4 %s\n",
+                g_xi_ok[0] ? "yes" : "no", g_xi_ok[1] ? "yes" : "no",
+                g_xi_ok[2] ? "yes" : "no", g_xi_ok[3] ? "yes" : "no");
         if (sp_log_on() && !sdlpad_any_open())
             fprintf(stderr, "[PAD] SDL started; no non-Xbox gamepad found yet (one plugged in later is picked up)\n");
         InterlockedExchange(&g_state, 2);
@@ -156,6 +162,8 @@ static int pad_read(DWORD dwPort, XBOX_INPUT_STATE *pState, DWORD *xi_result)
         g_pf.n_xi++; g_pf.us_xi += us; if (us > g_pf.max_xi) g_pf.max_xi = us;
     }
     if (result == ERROR_SUCCESS) {
+        if (!g_xi_ok[dwPort])
+            fprintf(stderr, "[PAD] port %lu: XInput pad connected\n", (unsigned long)dwPort + 1);
         g_xi_ok[dwPort] = TRUE;
         memset(pState, 0, sizeof(XBOX_INPUT_STATE));
         pState->dwPacketNumber = xi_state.dwPacketNumber;
@@ -185,6 +193,7 @@ static int pad_read(DWORD dwPort, XBOX_INPUT_STATE *pState, DWORD *xi_result)
     EnterCriticalSection(&g_lock);
     if (g_xi_ok[dwPort]) {
         /* The XInput pad left: its port may go to an SDL pad now. */
+        fprintf(stderr, "[PAD] port %lu: XInput pad disconnected\n", (unsigned long)dwPort + 1);
         g_xi_ok[dwPort] = FALSE;
         sdlpad_rescan(1);
     }

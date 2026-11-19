@@ -57,7 +57,7 @@ def main():
             if target.stat().st_size != size or digest(target) != sha:
                 raise RuntimeError(f'Staged texture changed: {rel}')
         (pack/'manifest.txt').write_text(manifest, encoding='utf-8', newline='\n')
-        info = dict(product='NHL Hitz 2003 Hi-Res Textures', version=args.version,
+        info = dict(product='NHL Hitz 20-03 Hi-Res Textures', version=args.version,
                     minimum_game_version='1.0.1', format='DDS', upscale=4,
                     files=len(rows), installed_texture_bytes=sum(row[1] for row in rows),
                     categories=dict(sorted(Counter(Path(row[0]).parts[0] for row in rows).items())),
@@ -65,7 +65,7 @@ def main():
                     payload_format='7z', compression='LZMA2', creates_uninstaller=False)
         (pack/'pack-info.json').write_text(json.dumps(info, indent=2)+'\n', encoding='utf-8')
         (pack/'README.txt').write_text(
-            'NHL Hitz 2003 - 4x Hi-Res Textures\n\n'
+            'NHL Hitz 20-03 - 4x Hi-Res Textures\n\n'
             'Open config.exe: choose Render Scale 2x or higher, enable Use the hi-res\n'
             'textures on the Textures tab, then Save.\n\n'
             'Or press F1 in the game: choose Render Scale 2x or higher and turn\n'

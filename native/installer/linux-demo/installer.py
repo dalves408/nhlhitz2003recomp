@@ -104,7 +104,7 @@ def install(destination, textures=True, shortcut=True, report=lambda *a: None, s
             for ch in ('\\', '"', '`', '$'):
                 exe = exe.replace(ch, '\\' + ch)
             exe = exe.replace('%', '%%')
-            desktop.write_text('[Desktop Entry]\nType=Application\nName=NHL Hitz 2003 — Installer Demo\n'
+            desktop.write_text('[Desktop Entry]\nType=Application\nName=NHL Hitz 20-03 — Installer Demo\n'
                                f'Exec="{exe}"\nIcon={dest / "icon.png"}\nTerminal=false\nCategories=Game;\n')
         record = {'files': owned, 'shortcut': str(desktop) if desktop else None,
                   'shortcut_sha256': sha(desktop) if desktop else None}
@@ -123,7 +123,7 @@ class DemoBackend:
     (percentage, message), returns the installation folder, and raises on error.
     """
     is_demo = True
-    default_folder = Path.home() / 'Games/NHL Hitz 2003 Demo'
+    default_folder = Path.home() / 'Games/NHL Hitz 20-03 Demo'
 
     def validate(self, source, report):
         return check_source(source, report)
@@ -141,7 +141,7 @@ def gui(backend=None):
     import tkinter as tk
     from tkinter import ttk, filedialog, messagebox
     root = tk.Tk()
-    root.title('NHL Hitz 2003 • Linux Setup' + (' Demo' if backend.is_demo else ' — ' + getattr(backend, 'version', 'Test')))
+    root.title('NHL Hitz 20-03 • Linux Setup' + (' Demo' if backend.is_demo else ' — ' + getattr(backend, 'version', 'Test')))
     root.geometry('880x600')
     root.minsize(880, 600)
     style = ttk.Style()
@@ -203,16 +203,16 @@ def gui(backend=None):
         back.configure(state='normal' if step in (1, 2, 4, 5) else 'disabled')
         next_button.configure(text='Next →', state='normal')
         if step == 0:
-            label('Welcome to NHL Hitz 2003', 22, True)
+            label('Welcome to NHL Hitz 20-03', 22, True)
             label('Setup will guide you through the installation.', 14)
-            label('Setup can use an NHL Hitz 2003 Xbox USA disc image (.iso or .xiso) or an extracted game folder containing default.xbe.')
+            label('Setup can use an NHL Hitz 20-03 Xbox USA disc image (.iso or .xiso) or an extracted game folder containing default.xbe.')
             label('Choose where to install the game, select your game source, and optionally add the 4x hi-res texture pack. Administrator access is not required.')
             if backend.is_demo:
                 label('Demo mode: use the sample disc or verify your own source. Only placeholders are installed; no downloads occur.', 10)
         elif step == 1:
             label('Choose an installation folder', 21, True)
             label('Choose an empty folder for the demo.' if backend.is_demo else
-                  'Choose a new folder or your existing NHL Hitz 2003 folder. Setup can reuse the game files and textures already there.')
+                  'Choose a new folder or your existing NHL Hitz 20-03 folder. Setup can reuse the game files and textures already there.')
             ttk.Entry(body, textvariable=destination).pack(fill='x', pady=10)
             def browse():
                 selected = filedialog.askdirectory(parent=root)
@@ -230,7 +230,7 @@ def gui(backend=None):
             choices = tk.Frame(body, bg='#f5f6f8')
             choices.pack(fill='x', pady=(0, 16))
             def browse_iso():
-                selected = filedialog.askopenfilename(parent=root, title='Select NHL Hitz 2003 Xbox disc image',
+                selected = filedialog.askopenfilename(parent=root, title='Select NHL Hitz 20-03 Xbox disc image',
                     filetypes=[('Xbox disc images', '*.iso *.xiso *.ISO *.XISO'), ('All files', '*')])
                 if selected:
                     source.set(selected)
@@ -285,12 +285,12 @@ def gui(backend=None):
             next_button.configure(state='disabled')
         else:
             label('You’re all set', 24, True)
-            label('NHL Hitz 2003 setup has finished.\n\nInstallation folder:\n' + destination.get())
+            label('NHL Hitz 20-03 setup has finished.\n\nInstallation folder:\n' + destination.get())
             if textures.get() or reusing_textures:
                 label('Enable hi-res textures in the configuration tool or F1 settings, with render scale at 2x or higher.')
             if backend.is_demo:
                 label('Demo mode installed placeholders. Launch opens a confirmation window.', 10)
-            ttk.Checkbutton(body, text='Launch NHL Hitz 2003', variable=launch_after).pack(anchor='w', pady=(0, 14))
+            ttk.Checkbutton(body, text='Launch NHL Hitz 20-03', variable=launch_after).pack(anchor='w', pady=(0, 14))
             ttk.Button(body, text='Open installation folder', command=lambda: subprocess.Popen(['xdg-open', destination.get()])).pack(anchor='w')
             if hasattr(backend, 'configure'):
                 ttk.Button(body, text='Open settings', command=lambda: backend.configure(destination.get())).pack(anchor='w', pady=8)

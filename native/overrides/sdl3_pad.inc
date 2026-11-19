@@ -83,6 +83,13 @@ static void sdlpad_open_new(void)
         }
         if (have || free_slot < 0)
             continue;
+#ifdef SDLPAD_WANTED_TYPE
+        /* Decide from the type before opening: a pad SDL should leave alone (an Xbox pad that
+         * XInput drives on Windows) is then never opened, instead of opened and closed again on
+         * every rescan while it stays plugged in. */
+        if (!SDLPAD_WANTED_TYPE(SDL_GetGamepadTypeForID(ids[i])))
+            continue;
+#endif
         {
             SDL_Gamepad *pad = SDL_OpenGamepad(ids[i]);
             if (!pad) {

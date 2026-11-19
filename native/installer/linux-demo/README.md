@@ -23,7 +23,7 @@ Steps: Welcome, Folder, Your copy of the game (ISO/XISO or folder), background
 verification, Options, Ready, Installing, Finish. Application-menu shortcut is
 checked by default. Finish offers optional launch and opening the installed
 folder. Uses the existing game icon. Demo default is
-`~/Games/NHL Hitz 2003 Demo`.
+`~/Games/NHL Hitz 20-03 Demo`.
 
 `gui(backend)` is the shared wizard; `DemoBackend` owns demo operations.
 The real test installer now uses `../linux/production.py` with the same

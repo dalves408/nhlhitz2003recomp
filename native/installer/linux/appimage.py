@@ -47,7 +47,7 @@ class AppImageBackend(ProductionBackend):
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
-                raise ValueError('Another NHL Hitz 2003 setup is already running.') from exc
+                raise ValueError('Another NHL Hitz 20-03 setup is already running.') from exc
             yield
 
     def stage_program(self, stage):

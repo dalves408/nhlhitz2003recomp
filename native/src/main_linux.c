@@ -92,7 +92,7 @@ int main(int argc, char **argv)
     else { fprintf(stderr,"Set HOME or XDG_DATA_HOME for saves\n"); return 1; }
     if (!make_dirs(saves)) { perror(saves); return 1; }
     setvbuf(stdout,NULL,_IONBF,0); setvbuf(stderr,NULL,_IONBF,0);
-    fprintf(stderr,"=== NHL Hitz 2003 — native Linux ===\nGame: %s\nSaves: %s\n",game,saves);
+    fprintf(stderr,"=== NHL Hitz 20-03 — native Linux ===\nGame: %s\nSaves: %s\n",game,saves);
     FILE *f=fopen(xbe,"rb");
     if (!f) { perror(xbe); return 1; }
     fseek(f,0,SEEK_END); long size=ftell(f); rewind(f);

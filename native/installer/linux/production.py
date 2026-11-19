@@ -109,7 +109,7 @@ def publish(stage, dest):
 
 class ProductionBackend:
     is_demo = False
-    default_folder = Path.home() / 'Games/NHL Hitz 2003'
+    default_folder = Path.home() / 'Games/NHL Hitz 20-03'
 
     def __init__(self):
         require_desktop_user()
@@ -155,7 +155,7 @@ class ProductionBackend:
         if dest.exists() and (not dest.is_dir() or (any(dest.iterdir()) and not
                 (self.installed_game(dest) or (dest / 'texture_pack').is_dir()
                  or (dest / '.hitz-linux-install.json').is_file()))):
-            raise ValueError('Choose an empty folder or an existing NHL Hitz 2003 folder.')
+            raise ValueError('Choose an empty folder or an existing NHL Hitz 20-03 folder.')
 
     def _verify(self, path, report):
         if path.stat().st_size != self.pack['bytes']:

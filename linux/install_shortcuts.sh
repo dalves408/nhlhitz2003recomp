@@ -1,5 +1,5 @@
 #!/bin/bash
-# Installs the "NHL Hitz 2003" and "NHL Hitz 2003 Settings" menu entries and icons for this checkout.
+# Installs the "NHL Hitz 20-03" and "NHL Hitz 20-03 Settings" menu entries and icons for this checkout.
 set -e
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 APPS="${XDG_DATA_HOME:-$HOME/.local/share}/applications"; ICONS="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"

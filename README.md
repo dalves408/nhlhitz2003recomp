@@ -1,6 +1,6 @@
-# NHL Hitz 2003 — Static Recompilation for Windows and Linux
+# NHL Hitz 20-03 — Static Recompilation for Windows and Linux
 
-A native port of the original Xbox **NHL Hitz 2003 (USA)**. The game's x86 executable (`default.xbe`) is
+A native port of the original Xbox **NHL Hitz 20-03 (USA)**. The game's x86 executable (`default.xbe`) is
 statically recompiled to C. Windows uses D3D11, XAudio2, XInput and SDL3. Linux uses OpenGL and SDL3.
 
 <a href="https://recomplauncher.com/game/nhlhitz2003recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></picture></a>

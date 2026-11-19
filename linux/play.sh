@@ -1,5 +1,5 @@
 #!/bin/bash
-# NHL Hitz 2003 (Linux): normal play with the tuned GL settings, 60 FPS cap, no test automation.
+# NHL Hitz 20-03 (Linux): normal play with the tuned GL settings, 60 FPS cap, no test automation.
 # Frame rate, render scale, MSAA and hi-res come from settings.ini (F1 menu or linux/nhl_config.py).
 REPO="$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd)"
 cd "$REPO/native" || exit 1

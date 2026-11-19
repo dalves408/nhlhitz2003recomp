@@ -1,4 +1,4 @@
-# NHL Hitz 2003 — native Linux port
+# NHL Hitz 20-03 — native Linux port
 
 Status of the native Linux (OpenGL) build on branch `codex/linux-native`. The game plays
 full matches at the 60 FPS cap on a 2013 laptop (i7-4610M, Radeon HD 8600M, Mesa radeonsi).
@@ -10,7 +10,7 @@ scripts/install_linux_deps.sh            # gcc, cmake, ninja, SDL2, epoxy, libpn
 python3 scripts/prepare.py               # regenerates native/src/recomp/gen from your own disc
 cmake -S native -B native/build-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DHITZ_GUEST_OPT_LEVEL=2
 cmake --build native/build-linux && (cd native/build-linux && ctest)
-linux/install_shortcuts.sh               # "NHL Hitz 2003" + "NHL Hitz 2003 Settings" menu entries
+linux/install_shortcuts.sh               # "NHL Hitz 20-03" + "NHL Hitz 20-03 Settings" menu entries
 ```
 
 ### Toolkit patch

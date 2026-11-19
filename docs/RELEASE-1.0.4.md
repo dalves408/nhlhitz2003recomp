@@ -1,4 +1,4 @@
-# NHL Hitz 2003 1.0.4 (Windows and Linux)
+# NHL Hitz 20-03 1.0.4 (Windows and Linux)
 
 One version number for both platforms; Linux files keep the `-linux` label where they have one.
 
@@ -9,7 +9,8 @@ One version number for both platforms; Linux files keep the `-linux` label where
   pads are read through SDL3 (`SDL3.dll` is installed beside the game) and take any port an Xbox pad is not using.
   SDL's own Xbox drivers are switched off so a pad never appears twice. Rumble works on both kinds (XInput pads keep
   a 250 ms minimum pulse; `RECOMP_RUMBLE_MIN_MS`, 0 = off). The in-game overlays read controller 1 through the same
-  layer, so an SDL pad can drive them.
+  layer, so an SDL pad can drive them. SDL checks a pad's type before opening it, so it never opens an Xbox pad
+  (those stay with XInput); the log names the XInput ports in use at start and when a pad connects or leaves.
 - Linux: the player is built on SDL3 (`libSDL3.so.0` 3.4.20 ships beside it). Every pad comes from SDL3, can be
   hot-plugged, and rumbles. `-DHITZ_SDL3=OFF` still builds the SDL2 player.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
@@ -31,12 +32,14 @@ that already exists is left alone, so players who turned VSync off keep their ch
   `%LOCALAPPDATA%\NHLHitz2003` as before.
 - Linux: `uninstall.py` is no longer packaged; the AppImage keeps only `.nhlhitz2003-folder` beside itself.
 
-**One name: "NHL Hitz 2003"**
-- Fresh Windows installs default to `C:\Games\NHL Hitz 2003` (it was `C:\Games\NHL Hitz 20-03`). An existing install
-  in the old folder is still found and updated in place; nothing is moved. The texture add-on looks in both.
-- The Linux window title is "NHL Hitz 2003" (it was "NHL Hitz 2003 — Linux" followed by frame-rate numbers;
-  `RECOMP_GL_TITLE_STATS=1` brings the numbers back for developers). Shortcuts, menu entries, the Start menu group
-  and the Windows window title already used the name.
+**One name: "NHL Hitz 20-03"**, as on the game's own box
+- Windows: Setup, the Start menu group and shortcuts, the game and Settings windows, messages and file details.
+  The install folder stays `C:\Games\NHL Hitz 20-03`. The texture add-on also looks there now, because Setup no
+  longer leaves a registry entry.
+- Linux: the window title is "NHL Hitz 20-03" (it was "NHL Hitz 2003 — Linux" followed by frame-rate numbers;
+  `RECOMP_GL_TITLE_STATS=1` brings the numbers back for developers); menu entries, Settings and Setup use the name,
+  and a fresh install suggests `~/Games/NHL Hitz 20-03`. An existing install is found where the AppImage recorded it.
+- File names (`nhl_hitz_2003.exe`, `NHLHitz2003-…`), the data folders and the RecompLauncher id are unchanged.
 
 **Fixes**
 - Windows: the Esc/F1 overlay window is recreated if its owner is no longer the game window, so it can no longer
@@ -50,10 +53,10 @@ that already exists is left alone, so players who turned VSync off keep their ch
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `0023b4ab5c29e7cb505187217d18255722e74a80ed10ee55bbbfb386cb930d1d` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `a9406481df43e6e5474db49c7e5ea16cdf4eaf42e0a1f7632cc579bf2a5aa55b` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `9bb387be1f5f2a1b28f04ecd33b63b43f50ae0c63de0b2b01b2ba8811f8589fb` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `bef098efd26a65e158e90e6273607e427e0950bf0c51b473c500c7ed011c6039` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `96e233ce0ac5b168a05863e82e7b005518ab219948a8a1f3195357d1d36d9c3c` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `2da94e95cf909eacd8ba2fc6c95aee7696dceb13264b820b57a1b14536a07f35` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `e991d7b85464a60254ad240afe6de6d6f9a64962ba8a321f026d1bd78e0a3ed8` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `112da44b148036df6b6b99b06a288155ac4e598b930faa5f9aa3d1608625527c` |
 
 The Linux files need x86-64 Linux with glibc 2.38 or newer, libepoxy, libpng16 and an OpenGL 3.3 driver; SDL3
 3.4.20 is included (`libSDL3.so.0` beside the player, with its license).
@@ -89,8 +92,15 @@ Done on the build PC:
   Both imported 484 game files, started with SDL3 audio and OpenGL, and wrote saves, settings (`vsync=1`), logs and
   cache only to the expected `data` folder; nothing went to `~/.local/share` or `~/.cache`.
 
+- Rumble in the game (no pad attached, so the host call fails with "not connected"): from a fresh start a hit in an
+  Exhibition game sent a full-strength pulse to pad 1, and turning Vibration on under Options > Controllers sent the
+  test pulse to pad 1. The game's per-pad vibration flag was on from the start.
+
 Not yet tested (needs real hardware or a test PC):
 - An Xbox pad and a PlayStation pad on Windows: menus, rumble, unplug/replug, F1 and Back+Start.
+  Open from the first test: no rumble felt from a PlayStation 4 pad until Vibration was turned off and on
+  again, and none at all from an Xbox pad. The game sends the rumble (see above), so the debug Setup's log on
+  that PC is needed to see what the controller layer does with it.
 - A pad on Linux; a native Linux GPU (WSL used software rendering).
 - Fresh install and update-over-1.0.3 with the new Setup on a test PC: no Installed Apps entry, the old entry
   removed, saves moved.

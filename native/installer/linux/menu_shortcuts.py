@@ -72,9 +72,9 @@ def install_shortcuts(game_dir, replace=False):
             raise ValueError('Choose the installed game folder containing play.sh, settings.sh and icon.png. Missing: ' + name)
     apps = data_home() / 'applications'
     apps.mkdir(parents=True, exist_ok=True)
-    entries = [(apps / 'nhl-hitz-2003.desktop', 'NHL Hitz 2003', 'play.sh', 'Play NHL Hitz 2003'),
-               (apps / 'nhl-hitz-2003-settings.desktop', 'NHL Hitz 2003 Settings', 'settings.sh',
-                'Configure NHL Hitz 2003')]
+    entries = [(apps / 'nhl-hitz-2003.desktop', 'NHL Hitz 20-03', 'play.sh', 'Play NHL Hitz 20-03'),
+               (apps / 'nhl-hitz-2003-settings.desktop', 'NHL Hitz 20-03 Settings', 'settings.sh',
+                'Configure NHL Hitz 20-03')]
     if not replace and any(path.exists() or path.is_symlink() for path, *_ in entries):
         raise ValueError('Game menu entries already exist. Use the installed install-shortcuts.py repair tool, or disable shortcuts during Setup.')
     hashes, backups = {}, []
@@ -122,7 +122,7 @@ def main():
             root = tk.Tk()
             root.withdraw()
             candidate = Path(__file__).resolve().parent
-            selected = filedialog.askdirectory(title='Choose the NHL Hitz 2003 installation folder',
+            selected = filedialog.askdirectory(title='Choose the NHL Hitz 20-03 installation folder',
                                                initialdir=candidate if (candidate / 'play.sh').exists() else Path.home())
             if not selected:
                 return
@@ -140,7 +140,7 @@ def main():
         print(json.dumps(result, indent=2))
         if root:
             messagebox.showinfo('Menu shortcuts created',
-                'Added NHL Hitz 2003 and NHL Hitz 2003 Settings to your application menu.\n\n' + result['applications'], parent=root)
+                'Added NHL Hitz 20-03 and NHL Hitz 20-03 Settings to your application menu.\n\n' + result['applications'], parent=root)
     except (OSError, ValueError) as exc:
         if root:
             messagebox.showerror('Could not create menu shortcuts', str(exc), parent=root)

@@ -101,8 +101,8 @@ exec python3 "$root/appimage.py" "$@"
 ''')
     app_run.chmod(0o755)
     (root / 'nhl-hitz-2003.desktop').write_text(
-        '[Desktop Entry]\nType=Application\nName=NHL Hitz 2003\n'
-        'Comment=Play NHL Hitz 2003\nExec=AppRun\nIcon=nhl-hitz-2003\n'
+        '[Desktop Entry]\nType=Application\nName=NHL Hitz 20-03\n'
+        'Comment=Play NHL Hitz 20-03\nExec=AppRun\nIcon=nhl-hitz-2003\n'
         'Terminal=false\nCategories=Game;SportsGame;\n')
     shutil.copyfile(root / 'icon.png', root / 'nhl-hitz-2003.png')
     # The Linux-x64 SDK archive should win the launcher's asset selection.
@@ -246,9 +246,9 @@ else: gui(b)
             licenses = player / 'LICENSES'
             licenses.mkdir(exist_ok=True)
             shutil.copyfile(source / 'native/third_party/xxhash.h', licenses / 'xxhash.h')
-        (player / 'README-LINUX.txt').write_text(f'''NHL Hitz 2003 — Linux test build
+        (player / 'README-LINUX.txt').write_text(f'''NHL Hitz 20-03 — Linux test build
 Install: sh NHLHitz2003-Setup-{version}-x86_64.run
-Choose a new or existing NHL Hitz 2003 installation folder. Setup reuses valid
+Choose a new or existing NHL Hitz 20-03 installation folder. Setup reuses valid
 game_files and keeps existing texture_pack contents. Provide an Xbox USA
 ISO/XISO or extracted game folder if valid game data is missing.
 Optional hi-res: place the existing shared texture.bin beside Setup to avoid
@@ -270,7 +270,7 @@ Play log: data/logs/play.log. Shader prewarm: data/cache.
 Default fresh settings: 1x, fullscreen, 4:3, 60 FPS, enhancements off.
 Enable hi-res in settings.sh or F1 with render scale 2x or greater.
 There is no uninstaller: delete the install folder to remove the game. If you made menu entries, delete the
-two NHL Hitz 2003 .desktop files in ~/.local/share/applications as well.
+two NHL Hitz 20-03 .desktop files in ~/.local/share/applications as well.
 Setup can update or repair an existing installation in place.
 Menu repair (no reinstall): python3 install-shortcuts.py
 Run Setup and menu repair as your normal desktop user, without sudo.
