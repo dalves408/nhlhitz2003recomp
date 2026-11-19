@@ -25,6 +25,9 @@
 #include <windows.h>
 #endif
 #include "nhl_keymap.h"
+#ifdef _WIN32
+#include "nhl_data_dir.h"
+#endif
 
 /* Reading this needs no lock. Each entry is written only by the window's
  * thread and read only by the game's poll, one byte at a time, and a press
@@ -153,7 +156,7 @@ static int row_control(const xbox_key_row *r)
 }
 
 /* PROJECT OVERRIDE (NHL Hitz 2003): the player's own keys. config.exe writes
- * %LOCALAPPDATA%\NHLHitz2003\keymap.ini (see nhl_keymap.h); it is read once, on the first
+ * <install folder>\data\keymap.ini on Windows (see nhl_keymap.h); it is read once, on the first
  * poll, and a key missing from it keeps the default in xbox_key_map[]. */
 static uint8_t s_ovr[NHL_KEYMAP_COUNT][2];
 static int     s_ovr_set[NHL_KEYMAP_COUNT];
@@ -167,12 +170,11 @@ static void keymap_load(void)
         NHL_KEYMAP(X)
 #undef X
     };
-    char base[MAX_PATH], path[MAX_PATH], key[48];
+    char path[MAX_PATH], key[48];
     int i;
 
-    if (!GetEnvironmentVariableA("LOCALAPPDATA", base, sizeof base) || strlen(base) > MAX_PATH - 40)
+    if (!nhl_data_path(path, sizeof path, "keymap.ini"))
         return;
-    snprintf(path, sizeof path, "%s\\NHLHitz2003\\keymap.ini", base);
     if (GetFileAttributesA(path) == INVALID_FILE_ATTRIBUTES)
         return;
     for (i = 0; i < NHL_KEYMAP_COUNT && (size_t)i < xbox_key_map_count; i++) {
@@ -199,11 +201,12 @@ static void keymap_load(void)
     };
     int got[NHL_KEYMAP_COUNT][2];
     char path[4096], line[256], section[64] = "";
-    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME");
+    const char *xdg = getenv("XDG_DATA_HOME"), *home = getenv("HOME"), *portable = getenv("NHLHITZ2003_DATA");
     FILE *f;
     int i;
 
-    if (xdg && *xdg) snprintf(path, sizeof path, "%s/nhlhitz2003/keymap.ini", xdg);
+    if (portable && *portable) snprintf(path, sizeof path, "%s/keymap.ini", portable);   /* <install folder>/data, set by play.sh */
+    else if (xdg && *xdg) snprintf(path, sizeof path, "%s/nhlhitz2003/keymap.ini", xdg);
     else if (home && *home) snprintf(path, sizeof path, "%s/.local/share/nhlhitz2003/keymap.ini", home);
     else return;
     if (!(f = fopen(path, "r")))

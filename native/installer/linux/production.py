@@ -18,13 +18,24 @@ from menu_shortcuts import data_home, xdg_home, install_shortcuts, require_deskt
 ROOT = Path(__file__).resolve().parent
 
 
-def ensure_settings():
-    """Create the fresh-install defaults without replacing an existing file."""
-    user_data = data_home() / 'nhlhitz2003'
+def data_folder(destination):
+    """The portable data folder: saves, settings, logs and the download cache live in <install folder>/data."""
+    return Path(destination) / 'data'
+
+
+def ensure_settings(destination, data=None):
+    """Create the fresh-install defaults without replacing an existing file. `data` overrides the data folder
+    (a RecompLauncher install keeps it beside the AppImage; see appimage.launcher_data_folder)."""
+    user_data = Path(data) if data else data_folder(destination)
     user_data.mkdir(parents=True, exist_ok=True)
+    # Settings from an older version are still in ~/.local/share/nhlhitz2003; play.sh moves them here on the first
+    # start, so a fresh default must not be written first (it would look newer and win).
+    old = data_home() / 'nhlhitz2003' / 'settings.ini'
+    if old.is_file() and not (user_data / '.moved-from-old-folder').exists():
+        return
     try:
         with (user_data / 'settings.ini').open('x') as output:
-            output.write('[display]\nresolution_scale=1\nfullscreen=1\nstretch=0\nvsync=0\nframe_rate=60\nmsaa=1\nanisotropy=1\n\n[textures]\nenabled=0\n')
+            output.write('[display]\nresolution_scale=1\nfullscreen=1\nstretch=0\nvsync=1\nframe_rate=60\nmsaa=1\nanisotropy=1\n\n[textures]\nenabled=0\n')
     except FileExistsError:
         pass
 
@@ -227,6 +238,8 @@ class ProductionBackend:
             raise ValueError('A game runtime dependency is missing or incompatible. See README-LINUX.txt.\n' + check.stderr[-1600:])
         dest = Path(destination).expanduser().resolve()
         self.check_destination(dest)
+        # the download cache is part of the install folder (older versions used ~/.cache/nhlhitz2003/downloads)
+        self.cache = data_folder(dest) / 'Downloads' / self.pack['sha256']
         existing_game = self.installed_game(dest)
         reuse_game = False
         if existing_game:
@@ -346,7 +359,7 @@ class ProductionBackend:
                 updated_record.replace(record_path)
             finally:
                 updated_record.unlink(missing_ok=True)
-        ensure_settings()
+        ensure_settings(dest, os.environ.get('NHLHITZ2003_DATA'))   # the AppImage may keep data beside itself
         report(100, 'Installation complete.')
         return dest
 

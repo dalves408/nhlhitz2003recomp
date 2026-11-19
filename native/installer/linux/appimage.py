@@ -8,7 +8,18 @@ import shutil
 import tempfile
 
 from installer import gui
-from production import ProductionBackend, ROOT, data_home, ensure_settings
+from production import ProductionBackend, ROOT, data_home, data_folder, ensure_settings
+
+
+def launcher_data_folder():
+    """Inside a RecompLauncher install (recomplauncher.json beside the AppImage) saves and settings live in that
+    folder's data/, which is where the launcher's manifest points ({install}/data). The game files stay where the
+    prepare step put them (the default or recorded game folder), so an update through the launcher needs no
+    re-import. Anywhere else this is None and the data folder is <game folder>/data."""
+    image = os.environ.get('APPIMAGE')
+    if image and (Path(image).parent / 'recomplauncher.json').is_file():
+        return Path(image).parent / 'data'
+    return None
 
 IMAGE_NAME = 'NHLHitz2003.AppImage'
 
@@ -16,17 +27,23 @@ IMAGE_NAME = 'NHLHitz2003.AppImage'
 class AppImageBackend(ProductionBackend):
     def __init__(self):
         super().__init__()
-        self.data = data_home() / 'nhlhitz2003'
-        self.location = self.data / 'appimage-game-folder'
-        if self.location.is_file():
-            folder = Path(self.location.read_text().rstrip('\n'))
-            if folder.is_absolute():
-                self.default_folder = folder
+        # Nothing is kept outside the install folder, except one small note beside the AppImage that says
+        # which folder it was installed to (older versions kept it in ~/.local/share/nhlhitz2003).
+        image = os.environ.get('APPIMAGE')
+        self.legacy_location = data_home() / 'nhlhitz2003' / 'appimage-game-folder'
+        self.location = (Path(image).parent / '.nhlhitz2003-folder') if image else self.legacy_location
+        for note in (self.location, self.legacy_location):
+            if note.is_file():
+                folder = Path(note.read_text().rstrip('\n'))
+                if folder.is_absolute():
+                    self.default_folder = folder
+                    break
+        self.data = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir())   # only for the setup lock
 
     @contextmanager
     def setup_lock(self):
         self.data.mkdir(parents=True, exist_ok=True)
-        with (self.data / 'appimage-setup.lock').open('a') as lock:
+        with (self.data / 'nhlhitz2003-setup.lock').open('a') as lock:
             try:
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as exc:
@@ -39,7 +56,7 @@ class AppImageBackend(ProductionBackend):
             raise ValueError('Open the AppImage file itself to install the desktop launchers.')
         shutil.copy2(image, stage / IMAGE_NAME)
         (stage / IMAGE_NAME).chmod(0o755)
-        for name in ('icon.png', 'uninstall.py', 'menu_shortcuts.py', 'install-shortcuts.py', 'README-LINUX.txt'):
+        for name in ('icon.png', 'menu_shortcuts.py', 'install-shortcuts.py', 'README-LINUX.txt'):
             shutil.copy2(ROOT / 'player' / name, stage / name)
         for script, option in (('play.sh', '--play'), ('settings.sh', '--settings')):
             launcher = stage / script
@@ -53,13 +70,19 @@ class AppImageBackend(ProductionBackend):
     def install(self, destination, textures, shortcut, report, source):
         with self.setup_lock():
             dest = super().install(destination, textures, shortcut, report, source)
-            with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=self.data, delete=False) as stream:
-                pending = Path(stream.name)
-                stream.write(str(dest) + '\n')
-            try:
-                pending.replace(self.location)
-            finally:
-                pending.unlink(missing_ok=True)
+            for note in (self.location, self.legacy_location):
+                try:
+                    note.parent.mkdir(parents=True, exist_ok=True)
+                    with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=note.parent, delete=False) as stream:
+                        pending = Path(stream.name)
+                        stream.write(str(dest) + '\n')
+                    try:
+                        pending.replace(note)
+                    finally:
+                        pending.unlink(missing_ok=True)
+                    break                       # the first place that can be written is enough
+                except OSError:
+                    continue
             return dest
 
     def prepare(self, destination, source, textures):
@@ -90,11 +113,13 @@ def main():
     try:
         backend = AppImageBackend()
         destination = (args.data_dir or backend.default_folder).expanduser().resolve()
+        data = launcher_data_folder() or data_folder(destination)   # saves, settings, logs: in the install folder
+        os.environ['NHLHITZ2003_DATA'] = str(data)
         if args.prepare:
             backend.prepare(destination, args.game, args.textures)
             return
         if args.settings:
-            ensure_settings()
+            ensure_settings(destination, data)
             os.environ['XDG_DATA_HOME'] = str(data_home())
             os.execv(str(ROOT / 'player/settings.sh'), ['settings.sh'])
         source = backend.installed_game(destination)
@@ -105,7 +130,7 @@ def main():
                 if args.play:
                     raise
             else:
-                ensure_settings()
+                ensure_settings(destination, data)
                 os.environ['XDG_DATA_HOME'] = str(data_home())
                 os.environ['HITZ_GAME_ROOT'] = str(destination)
                 script = ROOT / 'player/play.sh'

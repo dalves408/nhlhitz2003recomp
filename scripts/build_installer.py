@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', default='1.0.2')
+    parser.add_argument('--version', default='1.1.0')
     parser.add_argument('--debug', action='store_true', help='package the integrated xrdbg player build')
     parser.add_argument('--test', action='store_true', help='label a non-debug release-candidate package as a test build')
     parser.add_argument('--sdk', action='store_true', help='also package a RecompLauncher release ZIP')
@@ -68,6 +68,8 @@ def main():
         with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as package:
             for name in (game_exe, 'nhl_import.exe', 'config.exe'):
                 package.write(build / 'Release' / name, name)
+            if (build / 'Release' / 'SDL3.dll').exists():   # non-Xbox controllers (64-bit build with NHL_SDL3)
+                package.write(build / 'Release' / 'SDL3.dll', 'SDL3.dll')
             package.writestr('recomplauncher.json', json.dumps(manifest('windows'), indent=2) + '\n')
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n')

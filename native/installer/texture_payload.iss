@@ -21,5 +21,5 @@
 #define TextureFileCount 6198
 #endif
 #ifndef TextureCacheRoot
-#define TextureCacheRoot "{localappdata}\NHLHitz2003\Downloads"
+#define TextureCacheRoot "{app}\data\Downloads"
 #endif

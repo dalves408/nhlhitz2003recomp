@@ -31,7 +31,8 @@ python3 /mnt/c/Recomp/NHLHitz03/scripts/build_linux_test_installer.py \
 The `.run` contains the stripped player, shaders, settings app, wizard and
 metadata. No original game data, ISO, sample disc, demo texture data, debug kit,
 symbol archive, or real texture payload is distributed. Runtime dependencies
-remain system packages: Python/Tk, SDL2, libepoxy, libpng16, and optional 7-Zip
+remain system packages: Python/Tk, libepoxy, libpng16, and optional 7-Zip (SDL3 ships beside
+the player as `libSDL3.so.0`, from `--sdl3-lib`; the builder stops if an SDL3 player has none)
 for textures. The Ubuntu 24.04 build requires glibc 2.39 or newer conservatively.
 Debian 13 and Fedora 41+ are targets; only Ubuntu/WSL validation is currently
 available. Do not claim certification on untested distributions.
@@ -43,13 +44,21 @@ extracting textures. If game data is missing or fails validation, supply a
 supported disc image or extracted folder. Setup stages the import before
 publishing it and backs up incomplete game data before replacing it.
 Setup replaces program files from the package and preserves unrelated files.
-New settings default to 1x, fullscreen, 4:3, 60 FPS and enhancements off. Existing
-settings/saves are preserved under the game's normal XDG data path.
+New settings default to 1x, fullscreen, 4:3, 60 FPS, VSync on and enhancements off.
+Existing settings/saves are preserved.
 
-Game and Settings menu entries are selected by default. User-writable logs and
-shader prewarm files stay in XDG data/cache directories. Uninstall removes only
-unchanged program files and recorded shortcuts, retaining imported game data,
-textures, user settings/saves and modified files.
+Portable (1.1.0): everything the game writes is in `<install folder>/data`
+(`NHLHITZ2003_DATA`, set by `play.sh` and the AppImage): saves, settings, keymap,
+logs, the shader prewarm cache and the texture download cache. On the first start
+`play.sh` moves what older versions kept in `~/.local/share/nhlhitz2003` into it
+(newer copy wins; an older duplicate goes to `data/old-folder-backup`; marker
+`data/.moved-from-old-folder`). Setup does not write fresh settings while old ones
+still wait to be moved.
+
+Game and Settings menu entries are selected by default. There is no uninstaller:
+delete the install folder to remove the game (and the two `.desktop` entries in
+`~/.local/share/applications` if menu entries were made). The AppImage keeps only a
+note `.nhlhitz2003-folder` beside itself saying which folder it installed to.
 
 The pinned Windows `texture.bin` is the only texture asset used. Setup first
 checks beside its `.run`, then the SHA-specific XDG cache, then downloads from

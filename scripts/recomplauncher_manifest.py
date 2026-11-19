@@ -3,21 +3,25 @@
 
 def manifest(platform):
     linux = platform == 'linux'
-    data = '{local}/' + ('nhlhitz2003' if linux else 'NHLHitz2003')
+    data = '{install}/data'  # portable on both platforms: <install folder>/data, nothing in AppData or ~/.local
 
-    def setting(identifier, label, key, choices, default):
-        return {
+    def setting(identifier, label, key, choices, default, help_text=None):
+        row = {
             'id': identifier, 'label': label,
             'choices': [{'label': name, 'set': {key: str(value)}} for name, value in choices],
             'defaults': {key: str(default)},
         }
+        if help_text:
+            row['help'] = help_text
+        return row
 
     toggle = [('Off', 0), ('On', 1)]
     settings = [
         setting('scale', 'Render scale', 'display/resolution_scale',
                 [(f'{n}x', n) for n in range(1, 6)], 1),
         setting('fullscreen', 'Fullscreen', 'display/fullscreen', toggle, 1),
-        setting('vsync', 'VSync', 'display/vsync', toggle, 0),
+        setting('vsync', 'VSync', 'display/vsync', toggle, 1,
+                'On by default: it keeps a fast camera pan smooth. Turn it off to measure frame rates.'),
         setting('frame-cap', 'Frame cap', 'display/frame_rate',
                 [(f'{n} FPS', n) for n in (30, 60, 120, 144, 240)] + [('Unlimited', 0)], 60),
         setting('msaa', 'MSAA', 'display/msaa', [('Off', 1)] + [(f'{n}x', n) for n in (2, 4, 8)], 1),

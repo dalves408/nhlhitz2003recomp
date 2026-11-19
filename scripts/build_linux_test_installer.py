@@ -40,9 +40,44 @@ case ${XDG_DATA_HOME:-} in
     /*) ;;
     *) export XDG_DATA_HOME="$HOME/.local/share" ;;
 esac
-DATA="${XDG_DATA_HOME:-$HOME/.local/share}/nhlhitz2003"
-CACHE="${XDG_CACHE_HOME:-$HOME/.cache}/nhlhitz2003"
-mkdir -p "$DATA/logs" "$CACHE"
+# Portable layout: saves, settings, logs and caches live in <install folder>/data. Nothing goes to
+# ~/.local/share or ~/.cache any more.
+DATA="${NHLHITZ2003_DATA:-$GAME_ROOT/data}"
+export NHLHITZ2003_DATA="$DATA"
+CACHE="$DATA/cache"
+mkdir -p "$DATA" "$CACHE"
+# Files that older versions kept in ~/.local/share/nhlhitz2003 are moved here once. A file that exists in
+# both places keeps the newer copy; the older copy goes to data/old-folder-backup, nothing is deleted.
+OLD="${XDG_DATA_HOME:-$HOME/.local/share}/nhlhitz2003"
+if [ -d "$OLD" ] && [ "$OLD" != "$DATA" ] && [ ! -e "$DATA/.moved-from-old-folder" ]; then
+    BACKUP="$DATA/old-folder-backup"
+    for item in SaveData settings.ini keymap.ini logs texture_pack; do
+        from="$OLD/$item"; to="$DATA/$item"
+        [ -e "$from" ] || continue
+        if [ -d "$from" ]; then
+            find "$from" -type f | while IFS= read -r f; do
+                rel=${f#"$from"/}
+                if [ ! -e "$to/$rel" ]; then
+                    mkdir -p "$(dirname "$to/$rel")" && mv "$f" "$to/$rel"
+                elif [ "$f" -nt "$to/$rel" ]; then
+                    mkdir -p "$(dirname "$BACKUP/$item/$rel")" && mv "$to/$rel" "$BACKUP/$item/$rel" && mv "$f" "$to/$rel"
+                else
+                    mkdir -p "$(dirname "$BACKUP/$item/$rel")" && mv "$f" "$BACKUP/$item/$rel"
+                fi
+            done
+            find "$from" -depth -type d -empty -delete 2>/dev/null
+        elif [ ! -e "$to" ]; then
+            mv "$from" "$to"
+        elif [ "$from" -nt "$to" ]; then
+            mkdir -p "$BACKUP" && mv "$to" "$BACKUP/$item" && mv "$from" "$to"
+        else
+            mkdir -p "$BACKUP" && mv "$from" "$BACKUP/$item"
+        fi
+    done
+    rmdir "$OLD" 2>/dev/null || true
+    echo "Moved here from $OLD" > "$DATA/.moved-from-old-folder"
+fi
+mkdir -p "$DATA/logs"
 export RECOMP_GL_VERTEX_UPLOAD=stream RECOMP_GL_VERTEX_INDEXED=1
 export RECOMP_GL_TEXTURE_WATCH=1 RECOMP_GL_TEXTURE_WATCH_CLEAR_EVERY=8 RECOMP_GL_TEXTURE_WATCH_FAST=1
 export RECOMP_GL_TEXTURE_INDEX=1 RECOMP_PB_IDLE_WAIT_US=100
@@ -99,7 +134,8 @@ def main():
     ap.add_argument('--source', type=Path, required=True)
     ap.add_argument('--project', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
-    ap.add_argument('--version', default='1.0.2-linux-test3')
+    ap.add_argument('--version', default='1.1.0-linux')
+    ap.add_argument('--sdl3-lib', type=Path, help='libSDL3.so.0 to ship beside the player (required when the player is built on SDL3)')
     ap.add_argument('--appimagetool', type=Path)
     ap.add_argument('--appimage-runtime', type=Path)
     args = ap.parse_args()
@@ -165,6 +201,14 @@ else: gui(b)
         binary.parent.mkdir(parents=True)
         shutil.copy2(source / 'native/build-linux/nhl_hitz_2003_recomp', binary)
         subprocess.run(['strip', '--strip-debug', str(binary)], check=True)
+        needed = subprocess.check_output(['readelf', '-d', str(binary)], text=True)
+        if 'libSDL3.so' in needed:
+            if not args.sdl3_lib or not args.sdl3_lib.is_file():
+                raise SystemExit('the player is built on SDL3: pass --sdl3-lib path/to/libSDL3.so.0')
+            shutil.copy2(args.sdl3_lib, binary.parent / 'libSDL3.so.0')
+            metadata['sdl3_sha256'] = hashlib.sha256(args.sdl3_lib.read_bytes()).hexdigest()
+        elif 'libSDL2' in needed:
+            metadata['sdl2'] = 'system library'
         binary.chmod(0o755)
         metadata['player_sha256'] = hashlib.sha256(binary.read_bytes()).hexdigest()
         versions = re.findall(r'GLIBC_(\d+)\.(\d+)', subprocess.check_output(['readelf', '--version-info', str(binary)], text=True))
@@ -179,12 +223,11 @@ else: gui(b)
         shutil.copytree(source / 'native/src/shaders', player / 'native/src/shaders')
         shutil.copyfile(source / 'linux/nhl_config.py', player / 'nhl_config.py')
         shutil.copyfile(icon, player / 'icon.png')
-        shutil.copyfile(project / 'native/installer/linux/uninstall.py', player / 'uninstall.py')
         shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', player / 'menu_shortcuts.py')
         (player / 'install-shortcuts.py').write_text('#!/usr/bin/env python3\nfrom menu_shortcuts import main\nmain()\n')
         (player / 'play.sh').write_text(PLAY)
         (player / 'settings.sh').write_text('#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec python3 "$ROOT/nhl_config.py"\n')
-        for name in ('play.sh', 'settings.sh', 'uninstall.py', 'install-shortcuts.py'):
+        for name in ('play.sh', 'settings.sh', 'install-shortcuts.py'):
             (player / name).chmod(0o755)
         for base, name in [(source, 'LICENSE'), (source / 'tools/xboxrecomp', 'LICENSE')]:
             if (base / name).is_file():
@@ -195,6 +238,10 @@ else: gui(b)
             shutil.copyfile(toolkit / 'NOTICE', player / 'NOTICE-toolkit.txt')
         if (toolkit / 'LICENSES').is_dir():
             shutil.copytree(toolkit / 'LICENSES', player / 'LICENSES')
+        sdl3_license = project / 'native/third_party/SDL3-3.4.20/LICENSE.txt'
+        if (binary.parent / 'libSDL3.so.0').is_file() and sdl3_license.is_file():
+            (player / 'LICENSES').mkdir(exist_ok=True)
+            shutil.copyfile(sdl3_license, player / 'LICENSES' / 'SDL3-LICENSE.txt')
         if (source / 'native/third_party/xxhash.h').is_file():
             licenses = player / 'LICENSES'
             licenses.mkdir(exist_ok=True)
@@ -208,17 +255,22 @@ Optional hi-res: place the existing shared texture.bin beside Setup to avoid
 downloading it. Otherwise Setup downloads it with resume support.
 
 Run play.sh to play, settings.sh to configure. F1 opens in-game settings.
-Requires x86-64 Linux, glibc 2.39+, SDL2, libepoxy, libpng16, and an OpenGL 3.3 driver.
+Requires x86-64 Linux, glibc 2.39+, libepoxy, libpng16, and an OpenGL 3.3 driver. SDL3 is included.
+Controllers: Xbox, PlayStation, Switch and most other pads work (SDL3). If Steam is running with Steam Input
+on, it can take the pad away from the game: turn Steam Input off for that controller, or close Steam.
+Hold Back (Share) and press Start (Options) on a pad to open the in-game settings, like F1.
 Hi-res DDS formats may require additional GPU capabilities.
-Debian 13 / Ubuntu 24.04+: sudo apt install libsdl2-2.0-0 libepoxy0 libpng16-16t64 python3-tk 7zip
-Fedora 41+: sudo dnf install SDL2 libepoxy libpng python3-tkinter 7zip
-Settings/saves: $XDG_DATA_HOME/nhlhitz2003 or ~/.local/share/nhlhitz2003.
-Play log: that folder's logs/play.log. Shader prewarm: ~/.cache/nhlhitz2003.
+Debian 13 / Ubuntu 24.04+: sudo apt install libepoxy0 libpng16-16t64 python3-tk 7zip
+Fedora 41+: sudo dnf install libepoxy libpng python3-tkinter 7zip
+Portable: everything the game writes (saves, settings, keymap, logs, caches, the download cache) is in the
+"data" folder inside the install folder. Copy or delete the install folder as one piece. Files that
+older versions kept in ~/.local/share/nhlhitz2003 are moved there on the first start (the newer copy of a
+file wins; an older duplicate goes to data/old-folder-backup).
+Play log: data/logs/play.log. Shader prewarm: data/cache.
 Default fresh settings: 1x, fullscreen, 4:3, 60 FPS, enhancements off.
 Enable hi-res in settings.sh or F1 with render scale 2x or greater.
-python3 uninstall.py removes unchanged program files/shortcuts, keeping game data,
-textures, saves, settings and modified files. Remove the game directory manually
-if you also want to discard imported game data and installed textures.
+There is no uninstaller: delete the install folder to remove the game. If you made menu entries, delete the
+two NHL Hitz 2003 .desktop files in ~/.local/share/applications as well.
 Setup can update or repair an existing installation in place.
 Menu repair (no reinstall): python3 install-shortcuts.py
 Run Setup and menu repair as your normal desktop user, without sudo.

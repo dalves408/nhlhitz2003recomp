@@ -32,8 +32,10 @@ The debug installer contains the `-db.exe` and debug collector, with shortcuts
 to the debug program. The normal installer contains only the normal EXE.
 Installing either flavor preserves the other newly named EXE and creates
 shortcuts only for flavors present in the folder. Both use the existing
-settings/saves and game installation. The shared game uninstaller manages the
-program files installed by both flavors.
+settings/saves and game installation. Since 1.1.0 neither flavor has an
+uninstaller: the game is portable, and deleting the install folder removes it.
+The debug kit (xrdbg) still writes its logs and dumps to
+`%LOCALAPPDATA%\NHLHitz2003\debug`, the kit's own location.
 
 Future repairs/updates delete `nhl_hitz_2003_recomp.exe` in the selected install
 folder. Existing game data and settings stay intact. When migrating from a

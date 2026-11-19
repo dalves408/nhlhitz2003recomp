@@ -7,7 +7,7 @@
 ; it does not ask for the disc and does not copy the 2 GB of game files again.
 ; ISCC /DAppVersion=... /DBuildDir=... /DOutSuffix=-debug /DDebugBuild=1 build a local debug installer (see collect_debug.ps1)
 #ifndef AppVersion
-#define AppVersion "1.0.2"
+#define AppVersion "1.1.0"
 #endif
 #ifndef OutSuffix
 #define OutSuffix ""
@@ -49,9 +49,14 @@ AppPublisherURL=https://github.com/dalves408/nhlhitz2003recomp
 DefaultDirName=C:\Games\NHL Hitz 20-03
 DefaultGroupName=NHL Hitz 2003
 DisableProgramGroupPage=yes
-; an existing install is found by AppId: its folder is reused and the folder page is not shown
-DisableDirPage=auto
-UsePreviousAppDir=yes
+; Portable game: no uninstaller and no entry in Windows' Installed Apps. Everything lives in the install folder
+; (saves and settings in its "data" folder); delete the folder to remove the game. A fresh install suggests
+; C:\Games\NHL Hitz 20-03; an existing install is found there (or where an older Setup put it) and its folder is
+; pre-filled. The folder page is always shown so it can be changed.
+DisableDirPage=no
+UsePreviousAppDir=no
+Uninstallable=no
+CreateUninstallRegKey=no
 ; a running game or settings program is closed so its exe can be replaced
 CloseApplications=yes
 CloseApplicationsFilter=nhl_hitz_2003.exe,nhl_hitz_2003-db.exe,nhl_hitz_2003_recomp.exe,config.exe
@@ -63,7 +68,6 @@ MinVersion=10.0
 SetupIconFile=..\resources\nhl_hitz_2003.ico
 ; the picture at the top right of every wizard page is the same icon (the sizes are for different screen scalings)
 WizardSmallImageFile=wizard_small_55.bmp,wizard_small_64.bmp,wizard_small_80.bmp,wizard_small_96.bmp,wizard_small_128.bmp
-UninstallDisplayIcon={app}\{#GameExe}
 OutputBaseFilename=NHLHitz2003-Setup-{#AppVersion}{#OutSuffix}
 Compression=lzma2
 SolidCompression=yes
@@ -77,6 +81,10 @@ WelcomeLabel2=This installs the NHL Hitz 2003 PC recompilation.%n%nThe game's ow
 [Files]
 Source: "{#BuildDir}\{#GameExe}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#BuildDir}\config.exe"; DestDir: "{app}"; Flags: ignoreversion
+; SDL3: the player reads controllers that are not Xbox pads through it (the 64-bit build)
+#if FileExists(BuildDir + "\SDL3.dll")
+Source: "{#BuildDir}\SDL3.dll"; DestDir: "{app}"; Flags: ignoreversion
+#endif
 ; the import tool only runs during setup; it is not installed
 Source: "{#BuildDir}\nhl_import.exe"; Flags: dontcopy
 Source: "{#BuildDir}\nhl_texture_download.exe"; Flags: dontcopy
@@ -105,8 +113,9 @@ Type: files; Name: "{autodesktop}\{#GameShortcutName}.lnk"; Check: NormalGameMis
 Type: files; Name: "{autoprograms}\{#GameShortcutName} - Debug.lnk"; Check: DebugGameMissing
 Type: files; Name: "{autodesktop}\{#GameShortcutName} - Debug.lnk"; Check: DebugGameMissing
 
-[UninstallDelete]
-Type: filesandordirs; Name: "{app}\game_files"
+[Registry]
+; 1.0.x Setups registered an uninstaller; this one is portable, so that entry is taken out of Installed Apps.
+Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Uninstall\{{{#GameGuid}}_is1"; Flags: dontcreatekey deletekey
 
 [Code]
 #define TextureOptional
@@ -158,7 +167,8 @@ begin
             FileExists(Dir + '\game_files\Jerseys\JerseysComp.cmn');
 end;
 
-{ Where a previous Setup put the game, or '' }
+{ Where a previous Setup put the game, or ''. 1.0.x Setups left a registry entry with the folder; this one
+  leaves nothing behind, so the usual folder is looked at too. }
 function PreviousAppDir: String;
 var
   Key, Dir: String;
@@ -168,14 +178,20 @@ begin
   if RegQueryStringValue(HKCU, Key, 'Inno Setup: App Path', Dir) or
      RegQueryStringValue(HKLM, Key, 'Inno Setup: App Path', Dir) then
     Result := RemoveBackslashUnlessRoot(Dir);
+  if (Result = '') and GameFilesPresent('C:\Games\NHL Hitz 20-03') then
+    Result := 'C:\Games\NHL Hitz 20-03';
 end;
 
-{ The version a previous Setup recorded, or '' }
-function PreviousVersion: String;
+{ The version installed in Dir: version.txt (written by this Setup), else what a 1.0.x Setup recorded, or '' }
+function PreviousVersion(Dir: String): String;
 var
   Key, V: String;
+  Lines: TArrayOfString;
 begin
   Result := '';
+  if LoadStringsFromFile(Dir + '\version.txt', Lines) and (GetArrayLength(Lines) > 0) then
+    Result := Trim(Lines[0]);
+  if Result <> '' then Exit;
   Key := 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{{#GameGuid}}_is1';
   if RegQueryStringValue(HKCU, Key, 'DisplayVersion', V) or
      RegQueryStringValue(HKLM, Key, 'DisplayVersion', V) then
@@ -318,7 +334,8 @@ begin
   UpdateMode := (OldDir <> '') and GameFilesPresent(OldDir);
   if UpdateMode then
   begin
-    OldVer := PreviousVersion;
+    OldVer := PreviousVersion(OldDir);
+    WizardForm.DirEdit.Text := OldDir;     { the installed game's folder is suggested }
     if OldVer <> '' then VerRel := CompareVer(OldVer, NewVer) else VerRel := -1;
     WizardForm.WelcomeLabel2.Caption :=
       'NHL Hitz 2003 is already installed on this computer.' + #13#10#13#10 +
@@ -460,6 +477,14 @@ var
 begin
   if CurStep = ssInstall then
     UpdateOnly := GameFilesPresent(ExpandConstant('{app}'));
+  if CurStep = ssPostInstall then
+  begin
+    { which version this folder holds (read by the next Setup) and the leftovers of the old uninstaller }
+    SaveStringToFile(ExpandConstant('{app}\version.txt'), '{#AppVersion}' + #13#10, False);
+    DeleteFile(ExpandConstant('{app}\unins000.exe'));
+    DeleteFile(ExpandConstant('{app}\unins000.dat'));
+    DeleteFile(ExpandConstant('{app}\unins000.msg'));
+  end;
   if (CurStep = ssPostInstall) and not UpdateOnly then
   begin
     WizardForm.StatusLabel.Caption := 'Copying the game files from your disc (a few minutes)...';

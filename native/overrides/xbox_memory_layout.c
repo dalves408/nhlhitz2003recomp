@@ -1501,6 +1501,26 @@ static void jojo_render_affinity(void)
 #else
 static void jojo_render_affinity(void){}
 #endif
+/* Monotonic ns clock and a short idle sleep for the JOJO knobs above, on both platforms (this file also
+ * builds the Windows player). Both are only used when their RECOMP_ switch is set. */
+#if defined(_WIN32)
+static uint64_t jojo_now_ns(void)
+{   static LARGE_INTEGER f; LARGE_INTEGER c; if(!f.QuadPart)QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c); return (uint64_t)((double)c.QuadPart*1e9/(double)f.QuadPart); }
+static void jojo_sleep_us(int us)
+{   /* Sub-millisecond waits need a high-resolution waitable timer (Windows 10 1803+); otherwise Sleep. */
+    static HANDLE t; static int tried;
+    if(!tried){tried=1;t=CreateWaitableTimerExW(NULL,NULL,0x00000002 /* CREATE_WAITABLE_TIMER_HIGH_RESOLUTION */,TIMER_ALL_ACCESS);}
+    if(t){LARGE_INTEGER due;due.QuadPart=-(LONGLONG)us*10;
+        if(SetWaitableTimer(t,&due,0,NULL,NULL,FALSE)){WaitForSingleObject(t,INFINITE);return;}}
+    Sleep((DWORD)((us+999)/1000));
+}
+#else
+static uint64_t jojo_now_ns(void)
+{   struct timespec jt; clock_gettime(CLOCK_MONOTONIC,&jt); return (uint64_t)jt.tv_sec*1000000000ull+jt.tv_nsec; }
+static void jojo_sleep_us(int us)
+{   struct timespec ts={0,(long)us*1000}; nanosleep(&ts,NULL); }
+#endif
 static DWORD WINAPI nv2a_ack_thread(LPVOID param)
 {
     volatile uint32_t *regs = (volatile uint32_t *)param;
@@ -1724,10 +1744,10 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
         {static DWORD jl,ja;DWORD jn=GetTickCount();if(!jl)jl=jn;if(!ja||jn-ja>=10000){ja=jn;jojo_render_affinity();}if(getenv("RECOMP_PERF_LOG")&&jn-jl>=10000){fprintf(stderr,"[PB] passes %llu idle %llu sleeps %llu in %lu ms\n",jojo_passes,jojo_idle_passes,jojo_sleeps,(unsigned long)(jn-jl));jojo_passes=jojo_idle_passes=jojo_sleeps=0;jl=jn;}}
         jojo_passes++; if(jojo_idle){jojo_idle_run++;jojo_idle_passes++;} else jojo_idle_run=0;
         if(jojo_prof<0){const char *v=getenv("RECOMP_FRAME_PROFILE");jojo_prof=v&&*v;}
-        if(jojo_prof){struct timespec jt;clock_gettime(CLOCK_MONOTONIC,&jt);uint64_t jn2=(uint64_t)jt.tv_sec*1000000000ull+jt.tv_nsec;
+        if(jojo_prof){uint64_t jn2=jojo_now_ns();
             if(jojo_idle&&jojo_idle_t0)jojo_pb_idle_ns+=jn2-jojo_idle_t0;jojo_idle_t0=jn2;}
         if(jojo_idle_wait_us>0&&jojo_idle_run>=(unsigned)jojo_idle_need){
-            struct timespec ts={0,(long)jojo_idle_wait_us*1000};nanosleep(&ts,NULL);jojo_sleeps++;
+            jojo_sleep_us(jojo_idle_wait_us);jojo_sleeps++;
         } else
         if(s_ack_yield_every<=1 || ++yield_passes>=(unsigned)s_ack_yield_every){
             yield_passes=0;Sleep(0);

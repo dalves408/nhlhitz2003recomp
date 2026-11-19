@@ -88,6 +88,7 @@ extern ptrdiff_t g_xbox_mem_offset;
  */
 #define YOUR_GAME_ENTRY_POINT   0x001C5F4E  /* XBE entry point VA */
 #ifdef NHL_RELEASE
+#include "nhl_data_dir.h"
 #define YOUR_GAME_XBE_PATH      "game_files\\default.xbe"
 #define YOUR_GAME_DIR           "game_files"
 static char s_player_save_dir[MAX_PATH];
@@ -115,10 +116,9 @@ static int player_init(void)
 #else
     (void)inherited;(void)entry;
 #endif
-    length=GetEnvironmentVariableA("LOCALAPPDATA",base,sizeof base);
-    if(!length||length>MAX_PATH-64)return 0;
-    strcat(base,"\\NHLHitz2003");
-    if(!CreateDirectoryA(base,NULL)&&GetLastError()!=ERROR_ALREADY_EXISTS)return 0;
+    /* Portable layout: everything the game writes is in <install folder>\data (nhl_data_dir.h);
+       %LOCALAPPDATA%\NHLHitz2003 only when that folder cannot be written. */
+    if(!nhl_data_dir(base,sizeof base)||strlen(base)>MAX_PATH-64)return 0;
     snprintf(s_player_save_dir,sizeof s_player_save_dir,"%s\\SaveData",base);
     snprintf(cache,sizeof cache,"%s\\shadercache",base);
     _putenv_s("RECOMP_D3D11_SHADERCACHE_DIR",cache);

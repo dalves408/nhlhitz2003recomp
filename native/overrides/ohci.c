@@ -789,11 +789,15 @@ static uint32_t ohci_do_td(OhciController *hc, uint32_t ed0, uint32_t td)
                 DWORD result = rumble_send((DWORD)pad, &v);
                 static int log_rumble = -1;
                 if (log_rumble < 0) {
+#ifdef XRDBG
+                    log_rumble = 1;                  /* debug builds: every guest rumble report and its host result */
+#else
                     const char *e = getenv("RECOMP_RUMBLE_LOG");
                     log_rumble = e && *e == '1';
+#endif
                 }
                 if (log_rumble)
-                    fprintf(stderr, "[RUMBLE] pad %d left %u right %u rc %lu\n",
+                    fprintf(stderr, "[RUMBLE] guest report pad %d left %u right %u -> host rc %lu\n",
                             pad, v.wLeftMotorSpeed, v.wRightMotorSpeed,
                             (unsigned long)result);
             }

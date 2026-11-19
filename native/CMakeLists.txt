@@ -18,7 +18,7 @@ if(UNIX AND NOT APPLE)
 endif()
 option(NHL_RELEASE "Packaged player build with user-writable data paths and quiet output" OFF)
 option(HITZ_DEBUGKIT "Debug build with the xrdbg self-monitoring kit" OFF)
-set(HITZ_PACKAGE_VERSION "1.0.2" CACHE STRING "Installer and executable version")
+set(HITZ_PACKAGE_VERSION "1.1.0" CACHE STRING "Installer and executable version")
 if(NHL_RELEASE AND NOT HITZ_DEBUGKIT)
     set(HITZ_PLAYER_BUILD ON)
     add_compile_definitions(HITZ_PLAYER_BUILD=1)
@@ -109,6 +109,26 @@ add_executable(hitz_audio_pages_test EXCLUDE_FROM_ALL tests/audio_pages_test.c)
 hitz_runtime_overrides(xbox_usb usb_gamepad.c ohci.c)
 hitz_runtime_overrides(xbox_input keyboard.c)
 target_include_directories(xbox_input PRIVATE "${XBOXRECOMP_DIR}/src/input")
+# SDL3 controllers on Windows: Xbox pads stay on XInput, every other pad (PlayStation, Switch, generic) comes
+# from SDL3, and rumble works on both. On by default for the 64-bit build, from the copy in third_party;
+# SDL3.dll ships beside the exe. A build without it keeps the XInput-only path.
+set(NHL_SDL3_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3-3.4.20" CACHE PATH "SDL3 development package: include/SDL3, lib/x64/SDL3.lib, lib/x64/SDL3.dll")
+set(_nhl_sdl3_default OFF)
+if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND EXISTS "${NHL_SDL3_ROOT}/lib/x64/SDL3.lib")
+    set(_nhl_sdl3_default ON)
+endif()
+option(NHL_SDL3 "Windows: SDL3 for non-Xbox controllers beside XInput" ${_nhl_sdl3_default})
+if(NHL_SDL3)
+    if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "NHL_SDL3 is for the 64-bit Windows player build")
+    endif()
+    if(NOT EXISTS "${NHL_SDL3_ROOT}/include/SDL3/SDL.h" OR NOT EXISTS "${NHL_SDL3_ROOT}/lib/x64/SDL3.lib")
+        message(FATAL_ERROR "NHL_SDL3_ROOT must name an SDL3 development package (include/SDL3/SDL.h, lib/x64/SDL3.lib)")
+    endif()
+    hitz_runtime_overrides(xbox_input xinput_device.c)
+    target_include_directories(xbox_input PRIVATE "${NHL_SDL3_ROOT}/include")
+    target_link_libraries(xbox_input PUBLIC "${NHL_SDL3_ROOT}/lib/x64/SDL3.lib")
+endif()
 if(NHL_RELEASE)
     hitz_runtime_overrides(xbox_kernel kernel_thunks.c)
     target_compile_definitions(xbox_kernel PRIVATE NHL_RELEASE=1)
@@ -192,7 +212,10 @@ set(GAME_SOURCES
 # sources are involved in this target.
 add_library(hitz_renderer OBJECT src/backend_d3d11.c)
 target_include_directories(hitz_renderer PRIVATE
-    "${XBOXRECOMP_DIR}/src" "${XBOXRECOMP_DIR}/src/kernel")
+    "${CMAKE_CURRENT_SOURCE_DIR}/overrides" "${XBOXRECOMP_DIR}/src" "${XBOXRECOMP_DIR}/src/kernel")
+if(NHL_SDL3)
+    target_compile_definitions(hitz_renderer PRIVATE NHL_SDL3=1)
+endif()
 if(MSVC AND NOT HITZ_PLAYER_BUILD)
     target_compile_options(hitz_renderer PRIVATE /Zi)
 endif()
@@ -244,8 +267,15 @@ endif()
 # Link against the xboxrecomp umbrella target (all 6 runtime libraries)
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp hitz_renderer)
 
+if(NHL_SDL3)
+    target_compile_definitions(${PROJECT_NAME} PRIVATE NHL_SDL3=1)
+    add_custom_command(TARGET ${PROJECT_NAME} POST_BUILD
+        COMMAND ${CMAKE_COMMAND} -E copy_if_different "${NHL_SDL3_ROOT}/lib/x64/SDL3.dll" "$<TARGET_FILE_DIR:${PROJECT_NAME}>")
+endif()
+
 # Include paths for generated recomp headers
 target_include_directories(${PROJECT_NAME} PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/overrides"
     ${CMAKE_CURRENT_SOURCE_DIR}/src
     ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp
     ${CMAKE_CURRENT_SOURCE_DIR}/src/recomp/gen
@@ -327,7 +357,7 @@ if(HITZ_DEBUGKIT)
         HITZ_DEBUG_TAG="${HITZ_DEBUG_TAG}" HITZ_GAME_VERSION="${HITZ_PACKAGE_VERSION}")
     # Hook sites outside the exe target: the renderer (frame count, DEL,
     # screenshots, quit paths) and kernel_hal.c (bugcheck / return to dashboard).
-    foreach(hook_target IN ITEMS hitz_renderer xbox_kernel)
+    foreach(hook_target IN ITEMS hitz_renderer xbox_kernel xbox_input xbox_usb)
         target_compile_definitions(${hook_target} PRIVATE XRDBG=1)
         target_include_directories(${hook_target} PRIVATE "${XRDBG_DIR}/include")
     endforeach()
