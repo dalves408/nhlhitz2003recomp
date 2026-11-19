@@ -9,7 +9,7 @@
  *
  * If that folder cannot be written (an install under Program Files, a
  * read-only drive), the old place, %LOCALAPPDATA%\NHLHitz2003, is used instead,
- * as in versions before 1.1.0.
+ * as in versions before 1.0.4.
  *
  * NHL_DATA_DIR (an environment variable holding a full path) overrides the
  * choice; it is for testing.

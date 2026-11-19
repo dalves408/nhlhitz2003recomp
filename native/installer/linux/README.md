@@ -47,7 +47,7 @@ Setup replaces program files from the package and preserves unrelated files.
 New settings default to 1x, fullscreen, 4:3, 60 FPS, VSync on and enhancements off.
 Existing settings/saves are preserved.
 
-Portable (1.1.0): everything the game writes is in `<install folder>/data`
+Portable (1.0.4): everything the game writes is in `<install folder>/data`
 (`NHLHITZ2003_DATA`, set by `play.sh` and the AppImage): saves, settings, keymap,
 logs, the shader prewarm cache and the texture download cache. On the first start
 `play.sh` moves what older versions kept in `~/.local/share/nhlhitz2003` into it

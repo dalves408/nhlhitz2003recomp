@@ -1,4 +1,4 @@
-# NHL Hitz 2003 1.1.0 (Windows and Linux)
+# NHL Hitz 2003 1.0.4 (Windows and Linux)
 
 One version number for both platforms; Linux files keep the `-linux` label where they have one.
 
@@ -43,10 +43,10 @@ that already exists is left alone, so players who turned VSync off keep their ch
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.1.0.exe` | `895937070c710019ba27a21bf0baa7625bf0798af720e1627e2d23e3f2f910f3` |
-| `NHLHitz2003-1.1.0-Windows-x64.zip` | `b64721f11cb752291619a773047fe2eb3d5fa1f0f3d45d42a14cbfe7552b2d64` |
-| `NHLHitz2003-1.1.0-Standalone.AppImage` | `057a83ada1e645fe52d1062242c54e0ef0accd73ce2f4ec11bbe95a66c909a45` |
-| `NHLHitz2003-1.1.0-Linux-x64.tar.gz` | `54174c589e96a332d0cb236d417a8c5eca8e220acd1b314502f5af55e4569393` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `3d67399ed0a135ac6305ddd600fd7dcab51d7d1bf33f0f525ac1b44a015a3314` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `edeb60bf33b80497406054142ca69c422ac98f714dbbec8fb5e4bebaf55eac0b` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `ffd26714fa86038b42974ced38faf083c47b83cbbe56d341517f06c45356b564` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `38e0d04652039b0b6b233bce1a6be15283fe0b00709fa31bdd19f136589450db` |
 
 The Linux files need x86-64 Linux with glibc 2.38 or newer, libepoxy, libpng16 and an OpenGL 3.3 driver; SDL3
 3.4.20 is included (`libSDL3.so.0` beside the player, with its license).

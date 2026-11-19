@@ -5,18 +5,18 @@ statically recompiled to C. Windows uses D3D11, XAudio2, XInput and SDL3. Linux 
 
 <a href="https://recomplauncher.com/game/nhlhitz2003recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></picture></a>
 
-## Download 1.1.0
+## Download 1.0.4
 
-Get the appropriate package from the [1.1.0 release](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/v1.1.0).
+Get the appropriate package from the [1.0.4 release](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/v1.0.4).
 
 | How you play | Download |
 | --- | --- |
-| Windows standalone | `NHLHitz2003-Setup-1.1.0.exe` |
-| Linux standalone | `NHLHitz2003-1.1.0-Standalone.AppImage` |
-| RecompLauncher on Windows | `NHLHitz2003-1.1.0-Windows-x64.zip` |
-| RecompLauncher on Linux | `NHLHitz2003-1.1.0-Linux-x64.tar.gz` |
+| Windows standalone | `NHLHitz2003-Setup-1.0.4.exe` |
+| Linux standalone | `NHLHitz2003-1.0.4-Standalone.AppImage` |
+| RecompLauncher on Windows | `NHLHitz2003-1.0.4-Windows-x64.zip` |
+| RecompLauncher on Linux | `NHLHitz2003-1.0.4-Linux-x64.tar.gz` |
 
-Version **1.1.0** (one version number for Windows and Linux):
+Version **1.0.4** (one version number for Windows and Linux):
 
 - **More controllers.** Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch and most other pads work,
   can be plugged in while the game runs, and rumble. On Windows, Xbox pads stay on XInput and the others are read
@@ -26,7 +26,7 @@ Version **1.1.0** (one version number for Windows and Linux):
   is kept.
 - **Portable.** Everything is in the install folder: saves, settings, the keymap and caches are in its `data`
   folder. There is no uninstaller and no entry in Windows' Installed Apps; delete the folder to remove the game.
-  The first time 1.1.0 starts, saves and settings an older version kept in `%LOCALAPPDATA%\NHLHitz2003` (Linux:
+  The first time 1.0.4 starts, saves and settings an older version kept in `%LOCALAPPDATA%\NHLHitz2003` (Linux:
   `~/.local/share/nhlhitz2003`) are moved into `data`. When a file is in both places the newer copy wins and the
   older one goes to `data\old-appdata-backup` (Linux: `data/old-folder-backup`); nothing is deleted. If the
   install folder cannot be written (for example under Program Files), Windows falls back to the old folder.
@@ -115,7 +115,7 @@ the game window. Updated installers remove the legacy
 `nhl_hitz_2003_recomp.exe` during repair/update and preserve the other new EXE
 when it is already installed. See [debug installer behavior](docs/DEBUG_INSTALLER_NAMING.md).
 
-Settings and saves are stored in the install folder's `data` folder (`%LOCALAPPDATA%\NHLHitz2003` before 1.1.0,
+Settings and saves are stored in the install folder's `data` folder (`%LOCALAPPDATA%\NHLHitz2003` before 1.0.4,
 and still the fallback when the install folder cannot be written). Press **F1** in game for the settings overlay,
 or hold Back and press Start on controller 1.
 Press **F8** to toggle an installed hi-res texture pack at Render Scale **2x or higher**.
@@ -168,5 +168,5 @@ Windows 1.0.3 Setup recognizes and keeps the current pack.
 
 ## Linux (optional)
 
-A native Linux OpenGL player lives alongside the Windows build. See [docs/LINUX.md](docs/LINUX.md) for dependencies, build, and `linux/play.sh`. Since 1.1.0 it is built on SDL3 by default (`-DHITZ_SDL3=OFF` builds the older SDL2 player), and it is portable: saves, settings and logs are in the install folder's `data` folder.
+A native Linux OpenGL player lives alongside the Windows build. See [docs/LINUX.md](docs/LINUX.md) for dependencies, build, and `linux/play.sh`. Since 1.0.4 it is built on SDL3 by default (`-DHITZ_SDL3=OFF` builds the older SDL2 player), and it is portable: saves, settings and logs are in the install folder's `data` folder.
 

@@ -2,7 +2,7 @@
 
 The Windows SDK ZIP and Linux SDK tarball carry `recomplauncher.json` at
 their root. They declare the Xbox USA disc or extracted folder, a headless
-prepare command, the Play entry, INI settings, and the save folder. Since 1.1.0
+prepare command, the Play entry, INI settings, and the save folder. Since 1.0.4
 the settings file and saves are in the game's own folder (`{install}/data/settings.ini`,
 `{install}/data/SaveData`) on both platforms, and VSync defaults to on. The Windows
 ZIP also carries `SDL3.dll` for non-Xbox controllers. Validate both platforms'
