@@ -177,7 +177,7 @@ static void init(void)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
-    window=SDL_CreateWindow("NHL Hitz 2003 — Linux",SDL_WINDOWPOS_CENTERED,
+    window=SDL_CreateWindow("NHL Hitz 2003",SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,960,720,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE);
     if(!window || !(context=SDL_GL_CreateContext(window)))fatal("OpenGL window");
     ov_settings_load();   /* JOJO item 14: settings.ini fills in unset RECOMP_* */
@@ -608,7 +608,12 @@ static void flip(void)
         if(gpu>=0)snprintf(gpu_text,sizeof(gpu_text),"%d%%",gpu);else snprintf(gpu_text,sizeof(gpu_text),"N/A");
         double per_frame=(flips+1-title_flips)?(double)title_draws/(flips+1-title_flips):0;
         snprintf(title,sizeof(title),"NHL Hitz 2003 - OpenGL | FPS: %.1f | CPU: %s | GPU: %s | draws/frame: %.0f",fps,cpu_text,gpu_text,per_frame);
-        SDL_SetWindowTitle(window,title);
+        {   /* The window is just "NHL Hitz 2003"; RECOMP_GL_TITLE_STATS=1 puts these numbers in the title
+             * (developers). Players see them with the FPS overlay instead. */
+            static int title_stats=-1;
+            if(title_stats<0){const char *v=getenv("RECOMP_GL_TITLE_STATS");title_stats=v&&atoi(v)!=0;}
+            if(title_stats)SDL_SetWindowTitle(window,title);
+        }
         ov_fps_hud_set((float)fps,cpu,gpu,(int)(per_frame+.5));
         if(getenv("RECOMP_PERF_LOG"))fprintf(stderr,"[PERF] fps=%.3f process_cpu_pct=%d gpu_pct=%d logical_cpu_normalized=1 draws_per_frame=%.1f\n",fps,cpu,gpu,per_frame);
         if(getenv("RECOMP_PERF_LOG")&&watch_on>0)fprintf(stderr,"[GL] texture watch max_aliases=%u maps=%u\n",watch_max_aliases,watch_nmaps);

@@ -116,12 +116,17 @@ begin
     if RegQueryStringValue(HKLM, GameKey, 'Inno Setup: App Path', Dir) then
       if GameExists(RemoveBackslashUnlessRoot(Dir)) then
         Result := RemoveBackslashUnlessRoot(Dir);
+  { Game Setup 1.0.4 and later is portable and leaves no registry entry: look in the default folders. }
+  if (Result = '') and GameExists('C:\Games\NHL Hitz 2003') then
+    Result := 'C:\Games\NHL Hitz 2003';
+  if (Result = '') and GameExists('C:\Games\NHL Hitz 20-03') then
+    Result := 'C:\Games\NHL Hitz 20-03';
 end;
 
 function GameDir(Param: String): String;
 begin
   Result := FindGameDir;
-  if Result = '' then Result := 'C:\Games\NHL Hitz 20-03';
+  if Result = '' then Result := 'C:\Games\NHL Hitz 2003';
 end;
 
 function SupportedGame(Exe: String): Boolean;

@@ -22,7 +22,7 @@ that already exists is left alone, so players who turned VSync off keep their ch
   keymap, shader cache, logs and the texture download cache.
 - Windows Setup no longer registers an uninstaller or an Installed Apps entry, and removes the entry a 1.0.x Setup
   left. It finds an existing install through `version.txt` (written by this Setup), the old registry value, or the
-  default folder `C:\Games\NHL Hitz 20-03`, and deletes old `unins000.*` files.
+  default folder, and deletes old `unins000.*` files.
 - On the first start, saves and settings from `%LOCALAPPDATA%\NHLHitz2003` (Linux: `~/.local/share/nhlhitz2003`)
   are moved into `data`. A file in both places keeps the newer copy; the older one goes to
   `data\old-appdata-backup` (Linux: `data/old-folder-backup`). Nothing is deleted. The shader cache and download
@@ -30,6 +30,13 @@ that already exists is left alone, so players who turned VSync off keep their ch
 - If the install folder cannot be written (for example under Program Files), Windows falls back to
   `%LOCALAPPDATA%\NHLHitz2003` as before.
 - Linux: `uninstall.py` is no longer packaged; the AppImage keeps only `.nhlhitz2003-folder` beside itself.
+
+**One name: "NHL Hitz 2003"**
+- Fresh Windows installs default to `C:\Games\NHL Hitz 2003` (it was `C:\Games\NHL Hitz 20-03`). An existing install
+  in the old folder is still found and updated in place; nothing is moved. The texture add-on looks in both.
+- The Linux window title is "NHL Hitz 2003" (it was "NHL Hitz 2003 — Linux" followed by frame-rate numbers;
+  `RECOMP_GL_TITLE_STATS=1` brings the numbers back for developers). Shortcuts, menu entries, the Start menu group
+  and the Windows window title already used the name.
 
 **Fixes**
 - Windows: the Esc/F1 overlay window is recreated if its owner is no longer the game window, so it can no longer
@@ -43,10 +50,10 @@ that already exists is left alone, so players who turned VSync off keep their ch
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `3d67399ed0a135ac6305ddd600fd7dcab51d7d1bf33f0f525ac1b44a015a3314` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `edeb60bf33b80497406054142ca69c422ac98f714dbbec8fb5e4bebaf55eac0b` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `ffd26714fa86038b42974ced38faf083c47b83cbbe56d341517f06c45356b564` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `38e0d04652039b0b6b233bce1a6be15283fe0b00709fa31bdd19f136589450db` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `0023b4ab5c29e7cb505187217d18255722e74a80ed10ee55bbbfb386cb930d1d` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `a9406481df43e6e5474db49c7e5ea16cdf4eaf42e0a1f7632cc579bf2a5aa55b` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `9bb387be1f5f2a1b28f04ecd33b63b43f50ae0c63de0b2b01b2ba8811f8589fb` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `bef098efd26a65e158e90e6273607e427e0950bf0c51b473c500c7ed011c6039` |
 
 The Linux files need x86-64 Linux with glibc 2.38 or newer, libepoxy, libpng16 and an OpenGL 3.3 driver; SDL3
 3.4.20 is included (`libSDL3.so.0` beside the player, with its license).

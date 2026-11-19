@@ -46,12 +46,13 @@ AppVerName=NHL Hitz 2003 {#AppVersion} - Debug Build
 #endif
 AppPublisher=dalves408/nhlhitz2003recomp
 AppPublisherURL=https://github.com/dalves408/nhlhitz2003recomp
-DefaultDirName=C:\Games\NHL Hitz 20-03
+DefaultDirName=C:\Games\NHL Hitz 2003
 DefaultGroupName=NHL Hitz 2003
 DisableProgramGroupPage=yes
 ; Portable game: no uninstaller and no entry in Windows' Installed Apps. Everything lives in the install folder
 ; (saves and settings in its "data" folder); delete the folder to remove the game. A fresh install suggests
-; C:\Games\NHL Hitz 20-03; an existing install is found there (or where an older Setup put it) and its folder is
+; C:\Games\NHL Hitz 2003; an existing install is found there, in the folder older Setups suggested
+; (C:\Games\NHL Hitz 20-03), or where an older Setup recorded it, and its folder is
 ; pre-filled. The folder page is always shown so it can be changed.
 DisableDirPage=no
 UsePreviousAppDir=no
@@ -178,6 +179,9 @@ begin
   if RegQueryStringValue(HKCU, Key, 'Inno Setup: App Path', Dir) or
      RegQueryStringValue(HKLM, Key, 'Inno Setup: App Path', Dir) then
     Result := RemoveBackslashUnlessRoot(Dir);
+  if (Result = '') and GameFilesPresent('C:\Games\NHL Hitz 2003') then
+    Result := 'C:\Games\NHL Hitz 2003';
+  { the folder 1.0.0-1.0.3 Setups suggested; an install there is updated in place, never moved }
   if (Result = '') and GameFilesPresent('C:\Games\NHL Hitz 20-03') then
     Result := 'C:\Games\NHL Hitz 20-03';
 end;
