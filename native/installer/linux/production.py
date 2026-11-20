@@ -151,11 +151,39 @@ class ProductionBackend:
         path = Path(destination) / 'texture_pack'
         return path.is_dir() and any(path.iterdir())
 
+    # Folder entries Setup itself puts there (or that come with the game): a folder holding only these is
+    # treated as empty.
+    OWN_NAMES = {'data', 'game_files', 'texture_pack', 'texture.bin', '.nhlhitz2003-folder', '.hitz-linux-install.json',
+                 'recomplauncher.json'}
+
+    @classmethod
+    def own_entry(cls, name):
+        return name in cls.OWN_NAMES or name.endswith('.AppImage') or name.startswith('.hitz-setup-')
+
+    image_folder = None     # the AppImage's own folder (AppImageBackend): always allowed
+
+    def usable_as_is(self, dest):
+        """True when `dest` can be installed into directly: it does not exist yet, is the AppImage's own folder,
+        is an existing installation, or holds nothing but Setup's own files."""
+        dest = Path(dest)
+        if not dest.exists():
+            return True
+        if not dest.is_dir():
+            return False
+        if self.image_folder and dest.resolve() == Path(self.image_folder).resolve():
+            return True
+        if self.installed_game(dest) or (dest / 'texture_pack').is_dir() or (dest / '.hitz-linux-install.json').is_file():
+            return True
+        return all(self.own_entry(entry.name) for entry in dest.iterdir())
+
     def check_destination(self, dest):
-        if dest.exists() and (not dest.is_dir() or (any(dest.iterdir()) and not
-                (self.installed_game(dest) or (dest / 'texture_pack').is_dir()
-                 or (dest / '.hitz-linux-install.json').is_file()))):
-            raise ValueError('Choose an empty folder or an existing NHL Hitz 20-03 folder.')
+        if dest.exists() and not dest.is_dir():
+            raise ValueError('That is a file, not a folder. Choose a folder for the game.')
+        if not self.usable_as_is(dest):
+            others = sorted(entry.name for entry in Path(dest).iterdir() if not self.own_entry(entry.name))
+            raise ValueError('This folder already holds other files (' + ', '.join(others[:4]) +
+                             (', …' if len(others) > 4 else '') + ').\n\nChoose an empty folder, the folder this '
+                             'AppImage is in, or an existing NHL Hitz 20-03 folder.')
 
     def _verify(self, path, report):
         if path.stat().st_size != self.pack['bytes']:
@@ -224,8 +252,31 @@ class ProductionBackend:
         self.downloaded = complete
         return complete
 
-    def stage_program(self, stage):
+    def stage_program(self, stage, dest):
         shutil.copytree(ROOT / 'player', stage, dirs_exist_ok=True)
+
+    def make_shortcuts(self, dest):
+        return install_shortcuts(dest, replace=True)
+
+    @staticmethod
+    def remove_old_program_files(dest, old_files, new_files):
+        """Program files an earlier Setup installed (play.sh, settings.sh, the unpacked player of a .run install,
+        install-info.json...) that this one no longer installs. Only files still exactly as installed go; game
+        data, saves and anything the player changed stay."""
+        for rel, expected in old_files.items():
+            if rel in new_files or rel.startswith(('game_files/', 'texture_pack/', 'data/')):
+                continue
+            path = dest / rel
+            try:
+                if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(dest) \
+                        and digest(path) == expected:
+                    path.unlink()
+                    parent = path.parent
+                    while parent != dest and not any(parent.iterdir()):
+                        parent.rmdir()
+                        parent = parent.parent
+            except (OSError, ValueError):
+                continue
 
     def install(self, destination, textures, shortcut, report, source, *, install_program=True):
         self.stop.clear()
@@ -238,6 +289,18 @@ class ProductionBackend:
             raise ValueError('A game runtime dependency is missing or incompatible. See README-LINUX.txt.\n' + check.stderr[-1600:])
         dest = Path(destination).expanduser().resolve()
         self.check_destination(dest)
+        created = not dest.exists()
+        try:
+            return self._install(dest, textures, shortcut, report, source, install_program)
+        except BaseException:
+            if created:
+                try:
+                    dest.rmdir()            # only if Setup made it and nothing was installed
+                except OSError:
+                    pass
+            raise
+
+    def _install(self, dest, textures, shortcut, report, source, install_program):
         # the download cache is part of the install folder (older versions used ~/.cache/nhlhitz2003/downloads)
         self.cache = data_folder(dest) / 'Downloads' / self.pack['sha256']
         existing_game = self.installed_game(dest)
@@ -258,23 +321,25 @@ class ProductionBackend:
         textures = textures and not reuse_textures
         if textures and not (shutil.which('7zz') or shutil.which('7z')):
             raise ValueError('Install 7-Zip to use the texture pack: Debian/Ubuntu: sudo apt install 7zip; Fedora: sudo dnf install 7zip')
-        dest.parent.mkdir(parents=True, exist_ok=True)
+        # Everything is staged inside the chosen folder itself, so only that folder has to be writable (a folder
+        # made on another drive or under a read-only parent works).
+        dest.mkdir(parents=True, exist_ok=True)
         required = (0 if reuse_game else self.metadata['game_bytes']) + self.pack['extracted_bytes'] * bool(textures) + 200_000_000
         local = Path(os.environ.get('HITZ_SETUP_DIR', ROOT)) / 'texture.bin'
         if textures and not local.is_file() and not (self.cache / 'texture.bin').is_file():
             self.cache.mkdir(parents=True, exist_ok=True)
             partial = self.cache / 'texture.bin.part'
             remaining = max(0, self.pack['bytes'] - (partial.stat().st_size if partial.exists() else 0))
-            if self.cache.stat().st_dev == dest.parent.stat().st_dev:
+            if self.cache.stat().st_dev == dest.stat().st_dev:
                 required += remaining
             elif shutil.disk_usage(self.cache).free < remaining + 50_000_000:
                 raise ValueError('There is not enough free space in the texture download cache: ' + str(self.cache))
-        if shutil.disk_usage(dest.parent).free < required:
+        if shutil.disk_usage(dest).free < required:
             raise ValueError(f'At least {required / 1e9:.2f} GB of free installation space is needed.')
         record_path = dest / '.hitz-linux-install.json'
         old_record = (json.loads(record_path.read_text()) if install_program and
                       record_path.is_file() and not record_path.is_symlink() else {})
-        with tempfile.TemporaryDirectory(prefix='.hitz-setup-', dir=dest.parent) as temp:
+        with tempfile.TemporaryDirectory(prefix='.hitz-setup-', dir=dest) as temp:
             stage = Path(temp) / 'install'
             stage.mkdir()
             report(5, 'Verifying your game source…')
@@ -291,7 +356,7 @@ class ProductionBackend:
                          copy_progress=importing, cancelled=self.cancelled)
             if install_program:
                 report(36, 'Installing the Linux game and settings application…')
-                self.stage_program(stage)
+                self.stage_program(stage, dest)
             if reuse_textures:
                 report(70, 'Keeping the installed texture pack.')
             payload = self._payload(report) if textures else None
@@ -342,14 +407,16 @@ class ProductionBackend:
                 raise InterruptedError('Installation stopped. Downloaded data was kept.')
             if install_program:
                 owned = {p.relative_to(stage).as_posix(): digest(p) for p in stage.rglob('*') if p.is_file() and not p.relative_to(stage).as_posix().startswith(('game_files/', 'texture_pack/'))}
-                (stage / 'install-info.json').write_text(json.dumps(self.metadata, indent=2))
-                owned['install-info.json'] = digest(stage / 'install-info.json')
-                record = {'files': owned, 'shortcuts': old_record.get('shortcuts', {})}
+                record = {'files': owned, 'release': self.metadata, 'shortcuts': old_record.get('shortcuts', {})}
                 (stage / record_path.name).write_text(json.dumps(record, indent=2))
             publish(stage, dest)
+        if install_program:
+            self.remove_old_program_files(dest, old_record.get('files', {}), owned)
+        else:
+            record = {}
         if shortcut:
             report(95, 'Creating application-menu shortcuts…')
-            menu = install_shortcuts(dest, replace=True)
+            menu = self.make_shortcuts(dest)
             record['shortcuts'] = menu['shortcuts']
             record['menu_refresh'] = menu['refresh']
             with tempfile.NamedTemporaryFile(mode='w', encoding='utf-8', dir=dest, delete=False) as stream:

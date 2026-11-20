@@ -55,14 +55,25 @@ that already exists is left alone, so players who turned VSync off keep their ch
 | --- | --- |
 | `NHLHitz2003-Setup-1.0.4.exe` | `96e233ce0ac5b168a05863e82e7b005518ab219948a8a1f3195357d1d36d9c3c` |
 | `NHLHitz2003-1.0.4-Windows-x64.zip` | `2da94e95cf909eacd8ba2fc6c95aee7696dceb13264b820b57a1b14536a07f35` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `d312b23cb19fc6383ef520fd8de8b269bce2f2470abbe4c19248261d8be698c0` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `47b73b40483d2b84ebf13a6e63e9fc0f2d8d53d17dfb84cb7d6cab1bc85acf10` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `ddb2363948d83447e7d4f7748158f32b858ac3b3f1f7f96ff5345869f1c6358c` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `2480653e24b8f060e604fc21ba6207d8d752f146f9c2fb41d856bbb6ef42ebb4` |
 
 Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
 else. Python 3.12 with Tk (for Setup and Settings), SDL3 3.4.20, libepoxy, libpng and 7-Zip (for the texture
 pack) are inside, with their licenses. 1.0.3 needed the system's Python and Tk, and Setup stopped with
 "No module named 'tkinter'" where `python3-tk` was not installed.
+
+**One AppImage, no scripts (Linux):** opened from a folder that holds an installed game, the AppImage starts the
+game; opened anywhere else it opens Setup. Setup installs into the AppImage's own folder (the default when that
+folder holds nothing else), into any empty folder you pick (a folder holding only Setup's own files, such as a
+leftover `data`, counts as empty), or over an existing install, and copies the AppImage there when installing
+elsewhere. The install is staged inside the chosen folder, so a folder under a read-only parent works. No
+`play.sh`/`settings.sh` are installed; menu entries run the AppImage with `--play`/`--settings`, and an update
+removes the scripts and other program files an older Setup left (only files still unchanged).
+- Fixed: the Linux player looked for its shaders at the build machine's path and stopped with
+  `[GL-FATAL] read fragment shader` on every other PC. It now finds them beside itself (`HITZ_SHADER_DIR` still
+  overrides).
 
 **RecompLauncher on Linux:** the launcher unpacks the tar.gz into its own folder and runs
 `NHLHitz2003.AppImage --prepare --game <disc>` to import the game into the AppImage's game folder. When the AppImage runs from a folder that has
@@ -97,6 +108,12 @@ Done on the build PC:
 - The final AppImage with the system's Python, Tk/Tcl, 7-Zip, libepoxy, libXft and libXss hidden: the Setup
   window opens, the Settings window opens, `--prepare` imports the real game, `--play` runs 25 s with sound, and
   Python, Tk, 7-Zip and the player's libraries all load from inside the AppImage.
+- Install and launch flows with the final AppImage, with the build PC's source tree and the system Python, Tk,
+  7-Zip and libepoxy hidden: install into the AppImage's empty folder (no copy) and open it -> the game runs;
+  install from a cluttered Desktop into an existing `~/Games/NHL Hitz 20-03` holding a leftover `data` -> the Desktop
+  AppImage opens Setup and the installed copy runs the game (OpenGL up, shaders found); a folder under a read-only
+  parent; a folder with other files refused; an old install's `play.sh`, `settings.sh`, `icon.png` and README removed
+  while a user file stayed; menu entries run the AppImage directly.
 - Rumble in the game (no pad attached, so the host call fails with "not connected"): from a fresh start a hit in an
   Exhibition game sent a full-strength pulse to pad 1, and turning Vibration on under Options > Controllers sent the
   test pulse to pad 1. The game's per-pad vibration flag was on from the start.

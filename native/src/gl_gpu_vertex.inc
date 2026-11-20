@@ -88,10 +88,31 @@ static int vertex_stream_upload(const Nv2aGpuVs *e,GLintptr *offset)
     return 1;
 }
 
+/* Where the shaders are, in this order: $HITZ_SHADER_DIR; ../src/shaders beside the player (the packaged
+ * layout: native/build-linux/<player> and native/src/shaders); the source tree the player was built from. The
+ * last one exists only on the build machine, so a packaged player must not depend on it. */
+#include <unistd.h>     /* readlink */
+static FILE *open_shader_file(const char *name)
+{
+    char path[4096],exe[4096];
+    const char *env=getenv("HITZ_SHADER_DIR");
+    FILE *f;
+    if(env&&*env){snprintf(path,sizeof(path),"%s/%s",env,name);if((f=fopen(path,"rb")))return f;}
+    {
+        ssize_t n=readlink("/proc/self/exe",exe,sizeof(exe)-1);
+        if(n>0){
+            char *slash;
+            exe[n]=0;slash=strrchr(exe,'/');
+            if(slash){*slash=0;snprintf(path,sizeof(path),"%s/../src/shaders/%s",exe,name);if((f=fopen(path,"rb")))return f;}
+        }
+    }
+    snprintf(path,sizeof(path),"%s/%s",HITZ_SHADER_DIR,name);
+    return fopen(path,"rb");
+}
+
 static char *read_shader_file(const char *name)
 {
-    char path[4096];snprintf(path,sizeof(path),"%s/%s",HITZ_SHADER_DIR,name);
-    FILE *f=fopen(path,"rb");if(!f)return NULL;
+    FILE *f=open_shader_file(name);if(!f)return NULL;
     if(fseek(f,0,SEEK_END)){fclose(f);return NULL;}
     long n=ftell(f);
     if(n<0||fseek(f,0,SEEK_SET)){fclose(f);return NULL;}

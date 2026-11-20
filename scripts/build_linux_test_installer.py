@@ -341,7 +341,8 @@ ISO/XISO or extracted game folder if valid game data is missing.
 Optional hi-res: place the existing shared texture.bin beside Setup to avoid
 downloading it. Otherwise Setup downloads it with resume support.
 
-Run play.sh to play, settings.sh to configure. F1 opens in-game settings.
+To play, open the AppImage in the install folder (or use the menu entry); --settings opens the settings.
+F1 opens in-game settings.
 Requires x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver. Nothing else needs installing:
 SDL3, libepoxy, libpng, Python with Tk (for Setup and Settings) and 7-Zip (for the texture pack) are included.
 Controllers: Xbox, PlayStation, Switch and most other pads work (SDL3). If Steam is running with Steam Input
@@ -356,7 +357,7 @@ Play log: data/logs/play.log. Shader prewarm: data/cache.
 Default fresh settings: 1x, fullscreen, 4:3, 60 FPS, enhancements off.
 Enable hi-res in settings.sh or F1 with render scale 2x or greater.
 There is no uninstaller: delete the install folder to remove the game. If you made menu entries, delete the
-two NHL Hitz 20-03 .desktop files in ~/.local/share/applications as well.
+two NHL Hitz 20-03 .desktop files in ~/.local/share/applications and ~/.local/share/icons/nhl-hitz-2003.png.
 Setup can update or repair an existing installation in place.
 Menu repair (no reinstall): run the AppImage with --setup.
 Run Setup as your normal desktop user, without sudo.
@@ -367,7 +368,8 @@ Run Setup as your normal desktop user, without sudo.
                 f'Install: sh NHLHitz2003-Setup-{version}-x86_64.run',
                 f'Run: chmod +x NHLHitz2003-{version}-Standalone.AppImage\n'
                 f'     ./NHLHitz2003-{version}-Standalone.AppImage\n'
-                'Use --setup to repair or update the standalone installation.\n'
+                'Opened from an installed game folder it plays; anywhere else it opens Setup.\n'
+                'Use --setup to repair or update an installation.\n'
                 'RecompLauncher users use the .tar.gz release asset.'))
             artifact = package_appimage(root, output, version, args.appimagetool.resolve(),
                                         args.appimage_runtime.resolve(), project)
