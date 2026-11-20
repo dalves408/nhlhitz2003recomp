@@ -63,8 +63,8 @@ cache (about 1.85 GB); No removes only that completed cache file as Setup exits.
 A BIN supplied beside Setup is never deleted. Failed or cancelled downloads and
 extractions retain their recovery files and do not offer this cleanup choice.
 If another process has the cache open, deletion failure is logged and the file
-is left in place. Silent installs keep the cache by default; `/KEEPTEXTUREBIN=0`
-requests deletion after success, while `/KEEPTEXTUREBIN=1` explicitly retains it.
+is left in place. Since 1.0.4 deleting the download after success is the default: **No** is the
+default button and silent installs delete it; `/KEEPTEXTUREBIN=1` retains it.
 Texture extraction failures now return a nonzero Setup exit code even if Inno
 otherwise treats a post-install script error as a completed installation.
 

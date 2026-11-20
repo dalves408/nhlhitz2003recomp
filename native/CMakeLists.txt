@@ -109,15 +109,15 @@ add_executable(hitz_audio_pages_test EXCLUDE_FROM_ALL tests/audio_pages_test.c)
 hitz_runtime_overrides(xbox_usb usb_gamepad.c ohci.c)
 hitz_runtime_overrides(xbox_input keyboard.c)
 target_include_directories(xbox_input PRIVATE "${XBOXRECOMP_DIR}/src/input")
-# SDL3 controllers on Windows: Xbox pads stay on XInput, every other pad (PlayStation, Switch, generic) comes
-# from SDL3, and rumble works on both. On by default for the 64-bit build, from the copy in third_party;
-# SDL3.dll ships beside the exe. A build without it keeps the XInput-only path.
+# SDL3 controllers on Windows: every pad (Xbox, PlayStation, Switch, generic) comes from SDL3, as on Linux, and
+# the player makes no XInput calls. On by default for the 64-bit build, from the copy in third_party;
+# SDL3.dll ships beside the exe. A build without it falls back to the toolkit's XInput-only path.
 set(NHL_SDL3_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/third_party/SDL3-3.4.20" CACHE PATH "SDL3 development package: include/SDL3, lib/x64/SDL3.lib, lib/x64/SDL3.dll")
 set(_nhl_sdl3_default OFF)
 if(WIN32 AND CMAKE_SIZEOF_VOID_P EQUAL 8 AND EXISTS "${NHL_SDL3_ROOT}/lib/x64/SDL3.lib")
     set(_nhl_sdl3_default ON)
 endif()
-option(NHL_SDL3 "Windows: SDL3 for non-Xbox controllers beside XInput" ${_nhl_sdl3_default})
+option(NHL_SDL3 "Windows: all controllers through SDL3 (no XInput)" ${_nhl_sdl3_default})
 if(NHL_SDL3)
     if(NOT WIN32 OR NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
         message(FATAL_ERROR "NHL_SDL3 is for the 64-bit Windows player build")

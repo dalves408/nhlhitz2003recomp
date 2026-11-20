@@ -739,12 +739,11 @@ static void quit_close(void)
     if (s_q_hwnd) ShowWindow(s_q_hwnd, SW_HIDE);
 }
 
-/* Controller 1 (XInput slot 0) moves through the overlays like the keyboard: D-pad or left stick
+/* Controller 1 moves through the overlays like the keyboard: D-pad or left stick
  * to choose and change, A to confirm, B or Start to close. Other controllers do nothing. */
 typedef struct { DWORD pkt; WORD buttons; BYTE lt, rt; SHORT lx, ly, rx, ry; } NhlPadState;
-extern DWORD WINAPI XInputGetState(DWORD user, void *state);
 #ifdef NHL_SDL3
-/* Controller 1 may be an SDL3 pad (overrides/xinput_device.c): ask the input layer, in XInput's layout. */
+/* Controller 1 is an SDL3 pad (overrides/xinput_device.c): ask the input layer, in XInput's button layout. */
 extern int hitz_PadPeek(DWORD port, WORD *buttons, BYTE *lt, BYTE *rt, SHORT *lx, SHORT *ly, SHORT *rx, SHORT *ry);
 static DWORD nhl_pad0(NhlPadState *st)
 {
@@ -752,6 +751,7 @@ static DWORD nhl_pad0(NhlPadState *st)
     return hitz_PadPeek(0, &st->buttons, &st->lt, &st->rt, &st->lx, &st->ly, &st->rx, &st->ry) ? 0 : 1;
 }
 #else
+extern DWORD WINAPI XInputGetState(DWORD user, void *state);
 static DWORD nhl_pad0(NhlPadState *st) { return XInputGetState(0, st); }
 #endif
 static WORD s_pad_prev;

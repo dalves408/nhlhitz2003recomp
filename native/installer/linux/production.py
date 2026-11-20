@@ -433,8 +433,11 @@ class ProductionBackend:
     def finish(self, parent):
         if self.downloaded:
             from tkinter import messagebox
+            # Default: delete the download after a successful install ("No" is the default button).
             keep = messagebox.askyesno('Keep texture.bin?',
-                'Keep the downloaded texture.bin for future repairs or reinstalls?\n\n' + str(self.downloaded), parent=parent)
+                'Keep the downloaded texture.bin for future repairs or reinstalls?\n\n'
+                'No (the default) deletes it when Setup closes. Yes keeps the 1.85 GB download:\n' + str(self.downloaded),
+                default=messagebox.NO, parent=parent)
             if not keep:
                 self.delete_on_exit = self.downloaded
             self.downloaded = None

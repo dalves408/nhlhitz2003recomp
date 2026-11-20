@@ -27,8 +27,8 @@ retains its normal game registration and shortcuts.
    hi-res textures** on Textures, then Save. Alternatively use **F1** in game:
    choose Render Scale 2x+ and turn **Hi-res textures On**.
 5. When finishing a successful installation, choose whether to keep the cached
-   texture.bin for repairs/reinstalls. **No** deletes Setup's completed cache on
-   exit; installed textures and any BIN supplied beside Setup are preserved.
+   texture.bin for repairs/reinstalls. **No** (the default) deletes Setup's
+   completed download on exit; installed textures and any BIN supplied beside Setup are preserved.
 
 The payload is **1.847 GB** to download and uses about **2.95 GB** for installed
 textures. Keeping the completed download cache uses another 1.85 GB for repairs.
@@ -81,8 +81,8 @@ no requests; addon interruption resumed by game Setup; sibling BIN preference;
 invalid sibling preservation/fallback; and shared-cache repair.
 Keep/delete-on-exit was also checked through both installers. Failed extraction,
 interrupted downloads and user-supplied sibling BINs retain their recovery/source
-files. Silent installs default to keeping the cache; `/KEEPTEXTUREBIN=0` requests
-deletion on success. Extraction failure returns a nonzero installer exit code.
+files. Silent installs delete the download after success by default (since 1.0.4);
+`/KEEPTEXTUREBIN=1` keeps it. Extraction failure returns a nonzero installer exit code.
 
 The full new-addon offline test extracted all **6,198 DDS files**, preserving
 2,946,015,256 DDS bytes, paths, names and hashes. It installed current config.exe,

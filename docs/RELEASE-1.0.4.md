@@ -5,12 +5,11 @@ One version number for both platforms; Linux files keep the `-linux` label where
 ## What changed
 
 **More controllers (SDL3)**
-- Windows: Xbox pads stay on XInput exactly as before. PlayStation (DualShock 4, DualSense), Switch and most other
-  pads are read through SDL3 (`SDL3.dll` is installed beside the game) and take any port an Xbox pad is not using.
-  SDL's own Xbox drivers are switched off so a pad never appears twice. Rumble works on both kinds (XInput pads keep
-  a 250 ms minimum pulse; `RECOMP_RUMBLE_MIN_MS`, 0 = off). The in-game overlays read controller 1 through the same
-  layer, so an SDL pad can drive them. SDL checks a pad's type before opening it, so it never opens an Xbox pad
-  (those stay with XInput); the log names the XInput ports in use at start and when a pad connects or leaves.
+- Windows: every controller -- Xbox, PlayStation (DualShock 4, DualSense), Switch and most other pads -- is read
+  through SDL3 (`SDL3.dll` is installed beside the game), the same way as on Linux; the player no longer uses
+  XInput. Pads take ports 1-4 in the order they are found and can be unplugged and replugged. Rumble goes through
+  SDL on every pad (a pulse lasts at least 250 ms; `RECOMP_RUMBLE_MIN_MS`, 0 = off). The in-game overlays read
+  controller 1 through the same layer. (Debug builds' xrdbg kit still checks XInput to log pad plug/unplug.)
 - Linux: the player is built on SDL3 (`libSDL3.so.0` 3.4.20 ships beside it). Every pad comes from SDL3, can be
   hot-plugged, and rumbles. `-DHITZ_SDL3=OFF` still builds the SDL2 player.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
@@ -41,6 +40,11 @@ that already exists is left alone, so players who turned VSync off keep their ch
   and a fresh install suggests `~/Games/NHL Hitz 20-03`. An existing install is found where the AppImage recorded it.
 - File names (`nhl_hitz_2003.exe`, `NHLHitz2003-…`), the data folders and the RecompLauncher id are unchanged.
 
+**Texture download deleted by default:** after a successful install with a downloaded texture pack, Setup
+(Windows game Setup and texture add-on, and Linux) asks whether to keep `texture.bin`; **No** is now the default
+button, and silent or windowless installs delete it (`/KEEPTEXTUREBIN=1` keeps it on Windows). A `texture.bin` you
+put beside Setup is never deleted.
+
 **Fixes**
 - Windows: the Esc/F1 overlay window is recreated if its owner is no longer the game window, so it can no longer
   stay invisible while the game is paused.
@@ -53,10 +57,10 @@ that already exists is left alone, so players who turned VSync off keep their ch
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `96e233ce0ac5b168a05863e82e7b005518ab219948a8a1f3195357d1d36d9c3c` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `2da94e95cf909eacd8ba2fc6c95aee7696dceb13264b820b57a1b14536a07f35` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `ddb2363948d83447e7d4f7748158f32b858ac3b3f1f7f96ff5345869f1c6358c` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `2480653e24b8f060e604fc21ba6207d8d752f146f9c2fb41d856bbb6ef42ebb4` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `cf68dbdb201d3eeba00907981fc3800ca34cb0bfa15979a9dc75ece5fe0abbc7` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `d995005f871544f9ba922faac7867212bbf38757bf73061f0495605e199e92c6` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `2c2d4ca17f87d854f2730aec26fb7427f59041f712fbd70b3ae9baa089d63b80` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `66f5a37cfdb49f316f3335ad6ffc0e9fe0980fc0da9b9d7f7a494bc76396278e` |
 
 Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
@@ -120,9 +124,9 @@ Done on the build PC:
 
 Not yet tested (needs real hardware or a test PC):
 - An Xbox pad and a PlayStation pad on Windows: menus, rumble, unplug/replug, F1 and Back+Start.
-  Open from the first test: no rumble felt from a PlayStation 4 pad until Vibration was turned off and on
-  again, and none at all from an Xbox pad. The game sends the rumble (see above), so the debug Setup's log on
-  that PC is needed to see what the controller layer does with it.
+  Open from the first test (XInput + SDL build): no rumble felt from a PlayStation 4 pad until Vibration was
+  turned off and on again, and none at all from an Xbox pad. The game sends the rumble (see above); the
+  controller layer is now SDL3 only, so retest both pads with this build (the debug Setup logs every rumble).
 - A pad on Linux; a native Linux GPU (WSL used software rendering).
 - Fresh install and update-over-1.0.3 with the new Setup on a test PC: no Installed Apps entry, the old entry
   removed, saves moved.

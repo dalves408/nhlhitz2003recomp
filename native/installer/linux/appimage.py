@@ -116,6 +116,12 @@ class AppImageBackend(ProductionBackend):
             if source and existing and source.resolve() != existing.resolve():
                 self.validate(source, lambda message: report(0, message))
             super().install(destination, textures, False, report, source, install_program=False)
+        if self.downloaded:                 # no window to ask: the default is to delete the download
+            try:
+                self.downloaded.unlink(missing_ok=True)
+            except OSError:
+                pass
+            self.downloaded = None
 
     def _start(self, destination, option):
         program = self.program_path(destination)

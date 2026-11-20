@@ -436,15 +436,12 @@ static int     g_ctrl_sent_[USB_GAMEPAD_MAX];
 
 /* PROJECT OVERRIDE (NHL Hitz 2003, controller hot-plug): which pads are plugged in, as
  * a bit mask (bit n = pad n). With RECOMP_USB_HOTPLUG=1 pad 0 is always there (the
- * keyboard drives it) and pads 1-3 follow the connected XInput controllers: plugged in
+ * keyboard drives it) and pads 1-3 follow the connected controllers: plugged in
  * when one appears, unplugged when it goes. Without it, the first RECOMP_USB_PADS pads
  * are plugged in one after another, as before. */
 static unsigned s_pad_mask;
 static int s_hotplug;
 extern void usb_gamepad_unplug(int pad);
-#ifdef _WIN32
-extern DWORD WINAPI XInputGetState(DWORD user, void *state);
-#endif
 
 /* Which pad an endpoint descriptor talks to: by its function address, and
  * address 0 -- the default address a device answers before SET_ADDRESS --
@@ -1266,11 +1263,11 @@ static DWORD WINAPI ohci_thread(LPVOID unused)
                 want = (1u << s_npads) - 1u;
             } else if (tnow - last_poll >= 250u) {
                 const char *test = getenv("RECOMP_USB_HOTPLUG_TEST");   /* pad 1 on/off every N ms */
-                unsigned char st[32];
+                XBOX_INPUT_STATE st;
                 last_poll = tnow;
                 want = 1u;
-                for (p = 1; p < 4u; p++)
-                    if (XInputGetState((DWORD)p, (void *)st) == 0)
+                for (p = 1; p < 4u; p++)           /* the input layer: SDL3 pads, or XInput without SDL3 */
+                    if (xbox_InputGetState((DWORD)p, &st) == 0)
                         want |= 1u << p;
                 if (test && atoi(test) > 0 && ((tnow / (DWORD)atoi(test)) & 1u))
                     want |= 2u;

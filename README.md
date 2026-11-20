@@ -1,7 +1,7 @@
 # NHL Hitz 20-03 — Static Recompilation for Windows and Linux
 
 A native port of the original Xbox **NHL Hitz 20-03 (USA)**. The game's x86 executable (`default.xbe`) is
-statically recompiled to C. Windows uses D3D11, XAudio2, XInput and SDL3. Linux uses OpenGL and SDL3.
+statically recompiled to C. Windows uses D3D11, XAudio2 and SDL3 (controllers). Linux uses OpenGL and SDL3.
 
 <a href="https://recomplauncher.com/game/nhlhitz2003recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></picture></a>
 
@@ -19,8 +19,8 @@ Get the appropriate package from the [1.0.4 release](https://github.com/dalves40
 Version **1.0.4** (one version number for Windows and Linux):
 
 - **More controllers.** Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch and most other pads work,
-  can be plugged in while the game runs, and rumble. On Windows, Xbox pads stay on XInput and the others are read
-  through SDL3 (`SDL3.dll` is installed beside the game); the Linux player is built on SDL3, which is included.
+  can be plugged in while the game runs, and rumble. Every pad is read through SDL3 on both platforms
+  (`SDL3.dll` is installed beside the game on Windows; the Linux AppImage includes it).
   Hold Back (Share) and press Start (Options) to open the settings menu, like F1.
 - **VSync on by default** for new installs: without it a fast camera pan judders. A setting you already chose
   is kept.
@@ -125,8 +125,8 @@ including during controller-only play. Normal power behavior resumes on exit.
 
 ## Controls
 
-Controllers work without setup: Xbox pads through XInput, and PlayStation, Switch and most other pads through
-SDL3. They can be plugged in or removed while the game runs, and rumble works on both kinds. Keyboard:
+Controllers work without setup: Xbox, PlayStation, Switch and most other pads, all through SDL3. They can be
+plugged in or removed while the game runs, and rumble. Keyboard:
 
 | Key | Xbox |
 |---|---|
@@ -159,8 +159,8 @@ Windows application registration. The included config.exe has a Textures tab
 for the master switch and texture categories. The 1.0.2 game installer
 has an optional texture-pack checkbox. Both installers prefer a verified
 texture.bin beside Setup and otherwise share a resumable download cache.
-After success, Setup asks whether to keep its cached BIN for repairs/reinstalls
-or delete it on exit. User-supplied sibling BINs are preserved.
+After success, Setup asks whether to keep its downloaded BIN for repairs/reinstalls;
+the default is to delete it on exit. User-supplied sibling BINs are preserved.
 The [shared payload and installer notes](docs/SHARED_TEXTURE_PAYLOAD.md) include
 the published BIN URL, checksum, build commands and validation results.
 The [texture detection notes](docs/INSTALLER_FUTURE_FIXES.md) describe how

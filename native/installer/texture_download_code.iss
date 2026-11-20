@@ -275,14 +275,17 @@ begin
      (CompareText(TexturePayloadPath, ExpandConstant('{src}\texture.bin')) = 0) or
      not FileExists(TexturePayloadPath) then Exit;
   TextureCacheChoiceAsked := True;
+  { Default: delete the downloaded copy after a successful install (No is the default button; silent installs
+    delete it too). /KEEPTEXTUREBIN=1 keeps it, /KEEPTEXTUREBIN=0 deletes it without asking. }
   Choice := ExpandConstant('{param:KEEPTEXTUREBIN|}');
   if Choice = '0' then TextureDeleteCacheOnExit := True
-  else if (Choice = '1') or WizardSilent then TextureDeleteCacheOnExit := False
+  else if Choice = '1' then TextureDeleteCacheOnExit := False
+  else if WizardSilent then TextureDeleteCacheOnExit := True
   else
     TextureDeleteCacheOnExit := MsgBox(
       'Keep the downloaded texture.bin for future repairs or reinstalls?' + #13#10#13#10 +
-      'Yes keeps the cached download. No deletes it when Setup closes.',
-      mbConfirmation, MB_YESNO) = IDNO;
+      'No (the default) deletes it when Setup closes. Yes keeps the 1.85 GB download.',
+      mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDNO;
   if TextureDeleteCacheOnExit then Log('The user chose to delete the cached texture.bin on Setup exit.')
   else Log('The cached texture.bin is kept for future repairs or reinstalls.');
 end;
