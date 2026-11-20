@@ -435,10 +435,10 @@ static int     g_ctrl_sent_[USB_GAMEPAD_MAX];
 #define g_ctrl_sent g_ctrl_sent_[pad]
 
 /* PROJECT OVERRIDE (NHL Hitz 2003, controller hot-plug): which pads are plugged in, as
- * a bit mask (bit n = pad n). With RECOMP_USB_HOTPLUG=1 pad 0 is always there (the
- * keyboard drives it) and pads 1-3 follow the connected controllers: plugged in
- * when one appears, unplugged when it goes. Without it, the first RECOMP_USB_PADS pads
- * are plugged in one after another, as before. */
+ * a bit mask (bit n = pad n). With hot-plug (the default; RECOMP_USB_HOTPLUG=0 or a fixed
+ * RECOMP_USB_PADS turns it off) pad 0 is always there (the keyboard drives it) and pads
+ * 1-3 follow the connected controllers: plugged in when one appears, unplugged when it
+ * goes. Without it, the first RECOMP_USB_PADS pads are plugged in one after another. */
 static unsigned s_pad_mask;
 static int s_hotplug;
 extern void usb_gamepad_unplug(int pad);
@@ -1523,7 +1523,13 @@ void xbox_OhciInit(void)
             int n = atoi(padspec);
             if (n >= 1 && n <= USB_GAMEPAD_MAX) s_npads = n;
         }
-        s_hotplug = getenv("RECOMP_USB_HOTPLUG") != NULL;
+        /* Hot-plug is the default: pad 0 is always there (the keyboard drives it) and pads 1-3 follow the
+         * controllers connected on ports 2-4, so a second pad works as player 2 as soon as it is plugged in.
+         * RECOMP_USB_HOTPLUG=0, or a fixed RECOMP_USB_PADS count, turns it off. */
+        {
+            const char *hot = getenv("RECOMP_USB_HOTPLUG");
+            s_hotplug = hot ? atoi(hot) != 0 : padspec == NULL;
+        }
         if (s_hotplug) {
             s_npads = 4;
             s_ndp = 4;

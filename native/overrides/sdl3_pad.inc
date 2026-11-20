@@ -137,6 +137,18 @@ static void sdlpad_rescan(int force)
             sp_pads[s] = NULL;
         }
     }
+    /* Port 1 is the main one (the menus, and the keyboard's): when its pad goes away, the lowest-numbered
+     * pad still connected moves into it, so the remaining controller keeps working without a replug. */
+    if (!sp_pads[0] && SDLPAD_SLOT_FREE(0)) {
+        for (int s = 1; s < XBOX_MAX_CONTROLLERS; s++) {
+            if (sp_pads[s]) {
+                sp_pads[0] = sp_pads[s]; sp_ids[0] = sp_ids[s];
+                sp_pads[s] = NULL;
+                fprintf(stderr, "[PAD] slot %d (SDL) moved to slot 0: port 1 had no controller\n", s);
+                break;
+            }
+        }
+    }
     sdlpad_open_new();
 }
 

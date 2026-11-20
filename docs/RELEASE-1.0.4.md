@@ -12,6 +12,10 @@ One version number for both platforms; Linux files keep the `-linux` label where
   controller 1 through the same layer. (Debug builds' xrdbg kit still checks XInput to log pad plug/unplug.)
 - Linux: the player is built on SDL3 (`libSDL3.so.0` 3.4.20 ships beside it). Every pad comes from SDL3, can be
   hot-plugged, and rumbles. `-DHITZ_SDL3=OFF` still builds the SDL2 player.
+- Several controllers at once: every connected pad gets its own controller port in the game (ports 1-4, plugged in
+  and out as pads come and go), so a second pad works as player 2 right away. Before, the game had only port 1,
+  so with two pads connected only the first one SDL found worked. When the pad on port 1 is unplugged, the next
+  connected pad moves into port 1. `RECOMP_USB_HOTPLUG=0` or a fixed `RECOMP_USB_PADS` restores the old behaviour.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
 
 **VSync on by default** for new installs on both platforms (and in the RecompLauncher settings). A settings file
@@ -57,10 +61,10 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `cf68dbdb201d3eeba00907981fc3800ca34cb0bfa15979a9dc75ece5fe0abbc7` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `d995005f871544f9ba922faac7867212bbf38757bf73061f0495605e199e92c6` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `2c2d4ca17f87d854f2730aec26fb7427f59041f712fbd70b3ae9baa089d63b80` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `66f5a37cfdb49f316f3335ad6ffc0e9fe0980fc0da9b9d7f7a494bc76396278e` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `fe95047eccf2915eb734a78c026f1d4fc403f9748f3923ef78c69a1c0632b313` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `14b239e36badb553969e8023dd0451073d5d6ff2d43475a9a626af168419cb1a` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `06c169d3bf3ce44db4b8498d1ced91ab3a4ee40f90552c05138f61b555f4b6d7` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `b0e818d80b31bbbc83f9c21257c50a236737fdf20c3256b50875a4f0062a8bd9` |
 
 Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
