@@ -210,7 +210,7 @@ set(GAME_SOURCES
 
 # Compile graphics independently during runtime bring-up; no generated guest
 # sources are involved in this target.
-add_library(hitz_renderer OBJECT src/backend_d3d11.c)
+add_library(hitz_renderer OBJECT src/backend_d3d11.c ui/hitz_ui.c)   # ui/: the Esc and F1 overlays' look
 target_include_directories(hitz_renderer PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/overrides" "${XBOXRECOMP_DIR}/src" "${XBOXRECOMP_DIR}/src/kernel")
 if(NHL_SDL3)
@@ -240,6 +240,7 @@ if(WIN32)
     set_target_properties(${PROJECT_NAME} PROPERTIES
         OUTPUT_NAME "${HITZ_GAME_BINARY}" PDB_NAME "${HITZ_GAME_BINARY}")
     enable_language(RC)
+    set(HITZ_UI_ART "${CMAKE_CURRENT_SOURCE_DIR}/ui/art")      # the settings app's and overlays' pictures (scripts/make_ui_art.py)
     configure_file(resources/game.rc.in ${CMAKE_CURRENT_BINARY_DIR}/game.rc @ONLY)
     configure_file(resources/config.rc.in ${CMAKE_CURRENT_BINARY_DIR}/config.rc @ONLY)
     target_sources(${PROJECT_NAME} PRIVATE ${CMAKE_CURRENT_BINARY_DIR}/game.rc)
@@ -248,9 +249,9 @@ if(WIN32)
     target_link_libraries(nhl_import PRIVATE bcrypt shell32)
     add_executable(nhl_texture_download installer/texture_download.c)
     target_link_libraries(nhl_texture_download PRIVATE winhttp bcrypt shell32)
-    add_executable(nhl_config WIN32 config/config.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
+    add_executable(nhl_config WIN32 config/config.c ui/hitz_ui.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
     target_include_directories(nhl_config PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    target_link_libraries(nhl_config PRIVATE comctl32 user32 gdi32 shell32)
+    target_link_libraries(nhl_config PRIVATE user32 gdi32 shell32 msimg32 ole32 windowscodecs)
     set_target_properties(nhl_config PROPERTIES OUTPUT_NAME config)
     add_executable(hitz_player_settings_test EXCLUDE_FROM_ALL tests/player_settings_test.c)
     target_include_directories(hitz_player_settings_test PRIVATE "${XBOXRECOMP_DIR}/src/input" "${XBOXRECOMP_DIR}/include")

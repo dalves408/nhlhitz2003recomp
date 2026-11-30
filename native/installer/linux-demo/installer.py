@@ -144,27 +144,52 @@ def gui(backend=None):
     root.title('NHL Hitz 20-03 • Linux Setup' + (' Demo' if backend.is_demo else ' — ' + getattr(backend, 'version', 'Test')))
     root.geometry('880x600')
     root.minsize(880, 600)
+    # The look of the Windows settings app, overlays and Setup (ui/hitz_ui.c, scripts/make_ui_art.py): the menus'
+    # deep blue, white heavy-italic headings, gunmetal buttons that light up in the cover's fire, and the art
+    # (the rink, the fire, the puck and HITZ 20-03) in the sidebar.
+    BG, BAR, FIELD, TEXT, WHITE, DIM = '#0a1a3a', '#050c1c', '#080a0e', '#cedaec', '#f6f8fc', '#7688a6'
+    ORANGE, YELLOW, STEEL, CHROME, METAL = '#ff7a00', '#ffd400', '#38609c', '#c6ccd6', '#2e333c'
+    root.configure(bg=BG)
     style = ttk.Style()
     style.theme_use('clam')
-    style.configure('TButton', padding=(16, 9))
-    style.configure('TCheckbutton', padding=8)
-    style.configure('TProgressbar', background='#f37a27')
-    sidebar = tk.Frame(root, bg='#101923', width=225)
+    style.configure('.', background=BG, foreground=TEXT, fieldbackground=FIELD, bordercolor=STEEL,
+                    lightcolor=STEEL, darkcolor=BAR, troughcolor=FIELD, focuscolor=ORANGE, insertcolor=WHITE)
+    style.configure('TButton', padding=(16, 9), background=METAL, foreground=WHITE, bordercolor=CHROME,
+                    font=('DejaVu Sans', 10, 'bold italic'))
+    style.map('TButton', background=[('disabled', '#1c222e'), ('pressed', '#d62218'), ('active', ORANGE)],
+              foreground=[('disabled', DIM), ('active', '#0a0a0e')])
+    style.configure('TCheckbutton', padding=8, background=BG, foreground=WHITE, indicatorbackground=FIELD,
+                    indicatorforeground=ORANGE, font=('DejaVu Sans', 10))
+    style.map('TCheckbutton', background=[('active', BG)], foreground=[('active', YELLOW)],
+              indicatorbackground=[('selected', FIELD)])
+    style.configure('TEntry', fieldbackground=FIELD, foreground=WHITE, insertcolor=WHITE, bordercolor=STEEL)
+    style.configure('TProgressbar', background=ORANGE, troughcolor=FIELD, bordercolor=STEEL,
+                    lightcolor=ORANGE, darkcolor='#d62218')
+    sidebar = tk.Frame(root, bg=BAR, width=225)
     sidebar.pack(side='left', fill='y')
     sidebar.pack_propagate(False)
     image = tk.PhotoImage(file=str(ROOT / 'icon.png'))
     image = image.subsample(max(1, (image.width() + 143) // 144))
     root.iconphoto(True, image)
-    tk.Label(sidebar, image=image, bg='#101923').pack(pady=(38, 20))
-    tk.Label(sidebar, text='NHL HITZ\n20–03', fg='white', bg='#101923',
-             font=('Sans', 25, 'bold'), justify='left').pack(anchor='w', padx=25)
-    tk.Label(sidebar, text='LINUX SETUP' + ('\n\nINSTALLER DEMO' if backend.is_demo else ''), fg='#ff9b51', bg='#101923',
-             font=('Sans', 11), justify='left').pack(anchor='w', padx=25, pady=25)
-    shell = tk.Frame(root, bg='#f5f6f8')
+    side_art = ROOT / 'linux_side.png'
+    if side_art.is_file():
+        side = tk.PhotoImage(file=str(side_art))
+        tk.Label(sidebar, image=side, bg=BAR, bd=0).pack(fill='both', expand=True)
+        sidebar.side = side                     # keep the picture alive
+        if backend.is_demo:
+            tk.Label(sidebar, text='INSTALLER DEMO', fg=YELLOW, bg=BAR, font=('DejaVu Sans', 10, 'bold')).place(x=0, y=8, width=225)
+    else:
+        tk.Label(sidebar, image=image, bg=BAR).pack(pady=(38, 20))
+        tk.Label(sidebar, text='NHL HITZ\n20–03', fg=WHITE, bg=BAR,
+                 font=('DejaVu Sans', 25, 'bold italic'), justify='left').pack(anchor='w', padx=25)
+        tk.Label(sidebar, text='LINUX SETUP' + ('\n\nINSTALLER DEMO' if backend.is_demo else ''), fg=YELLOW, bg=BAR,
+                 font=('DejaVu Sans', 11), justify='left').pack(anchor='w', padx=25, pady=25)
+    shell = tk.Frame(root, bg=BG)
     shell.pack(fill='both', expand=True)
-    body = tk.Frame(shell, bg='#f5f6f8', padx=28, pady=28)
+    body = tk.Frame(shell, bg=BG, padx=28, pady=28)
     body.pack(fill='both', expand=True)
-    bar = tk.Frame(shell, bg='#e7e9ed', padx=18, pady=14)
+    tk.Frame(shell, bg=ORANGE, height=2).pack(fill='x', side='bottom')     # the fire line above the buttons
+    bar = tk.Frame(shell, bg=BAR, padx=18, pady=14)
     bar.pack(fill='x', side='bottom')
     step = 0
     busy = False
@@ -181,8 +206,8 @@ def gui(backend=None):
     status = tk.StringVar()
 
     def label(text, size=11, bold=False):
-        tk.Label(body, text=text, bg='#f5f6f8', fg='#172537', justify='left',
-                 anchor='w', wraplength=535, font=('Sans', size, 'bold' if bold else 'normal')).pack(fill='x', pady=(0, 16))
+        tk.Label(body, text=text, bg=BG, fg=WHITE if bold else TEXT, justify='left',
+                 anchor='w', wraplength=535, font=('DejaVu Sans', size, 'bold italic' if bold else 'normal')).pack(fill='x', pady=(0, 16))
 
     def close():
         if busy:
@@ -226,7 +251,7 @@ def gui(backend=None):
                     if backend.is_demo or not (usable(folder) if usable else backend.installed_game(folder)):
                         folder /= Path(backend.default_folder).name if backend.is_demo else 'NHL Hitz 20-03'
                     destination.set(str(folder))
-            buttons = tk.Frame(body, bg='#f5f6f8')
+            buttons = tk.Frame(body, bg=BG)
             buttons.pack(fill='x')
             ttk.Button(buttons, text='Browse…', command=browse).pack(side='right')
             if getattr(backend, 'image_folder', None):
@@ -236,7 +261,7 @@ def gui(backend=None):
             label('Your copy of the game', 22, True)
             label('Select an Xbox disc image (.iso, .xiso) or an extracted folder containing default.xbe. Setup will verify the supported USA release before installing.')
             ttk.Entry(body, textvariable=source).pack(fill='x', pady=(0, 10))
-            choices = tk.Frame(body, bg='#f5f6f8')
+            choices = tk.Frame(body, bg=BG)
             choices.pack(fill='x', pady=(0, 16))
             def browse_iso():
                 selected = filedialog.askopenfilename(parent=root, title='Select NHL Hitz 20-03 Xbox disc image',
@@ -259,7 +284,7 @@ def gui(backend=None):
             ttk.Progressbar(body, mode='indeterminate').pack(fill='x', pady=20)
             bar_widget = body.winfo_children()[-1]
             bar_widget.start(12)
-            tk.Label(body, textvariable=status, bg='#f5f6f8', wraplength=535, anchor='w', justify='left').pack(fill='x')
+            tk.Label(body, textvariable=status, bg=BG, fg=TEXT, wraplength=535, anchor='w', justify='left').pack(fill='x')
             next_button.configure(state='disabled')
         elif step == 4:
             label('Installation options', 22, True)
@@ -290,7 +315,7 @@ def gui(backend=None):
             label('Installing…', 22, True)
             label('Import game data → Install program files → Add textures → Create shortcuts', 11)
             ttk.Progressbar(body, variable=progress, maximum=100).pack(fill='x', pady=20)
-            tk.Label(body, textvariable=status, bg='#f5f6f8', wraplength=535, anchor='w', justify='left').pack(fill='x')
+            tk.Label(body, textvariable=status, bg=BG, fg=TEXT, wraplength=535, anchor='w', justify='left').pack(fill='x')
             next_button.configure(state='disabled')
         else:
             label('You’re all set', 24, True)

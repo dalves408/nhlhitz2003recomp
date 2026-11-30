@@ -97,11 +97,14 @@ def nearest(values, v):
 class App:
     def __init__(self, root):
         self.root = root
-        root.title("NHL Hitz 20-03 - Settings"); root.geometry("600x590"); root.resizable(False, False)
+        root.title("NHL Hitz 20-03 - Settings"); root.geometry("600x690"); root.resizable(False, False)
         icon = os.path.expanduser("~/.local/share/icons/hicolor/64x64/apps/nhlhitz2003.png")
         if os.path.exists(icon):
             self._icon = tk.PhotoImage(file=icon); root.iconphoto(True, self._icon)
-        nb = ttk.Notebook(root); nb.place(x=10, y=10, width=580, height=500)
+        self.style(root)
+        self.header(root)
+        Y = 100                                   # everything below the art header
+        nb = ttk.Notebook(root); nb.place(x=10, y=10 + Y, width=580, height=500)
         vf = ttk.Frame(nb); nb.add(vf, text="Video")
         cf = ttk.Frame(nb); nb.add(cf, text="Controls")
         tf = ttk.Frame(nb); nb.add(tf, text="Textures")
@@ -137,11 +140,69 @@ class App:
         ttk.Button(cf, text="Clear", command=self.clear_key).place(x=252, y=420, width=70, height=28)
         root.bind_all("<KeyPress>", self.on_key, add="+")
         nb.bind("<<NotebookTabChanged>>", self.tab_changed)
-        self.status = ttk.Label(root, text="", wraplength=580); self.status.place(x=10, y=514)
-        ttk.Button(root, text="Reset to defaults", command=self.reset).place(x=10, y=548, width=130, height=28)
-        ttk.Button(root, text="Save", command=self.save).place(x=444, y=548, width=70, height=28)
-        ttk.Button(root, text="Close", command=root.destroy).place(x=520, y=548, width=70, height=28)
+        self.status = ttk.Label(root, text="", wraplength=580); self.status.place(x=10, y=514 + Y)
+        ttk.Button(root, text="RESET DEFAULTS", command=self.reset).place(x=10, y=548 + Y, width=160, height=32)
+        ttk.Button(root, text="SAVE", command=self.save).place(x=414, y=548 + Y, width=84, height=32)
+        ttk.Button(root, text="CLOSE", command=root.destroy).place(x=506, y=548 + Y, width=84, height=32)
         self.load()
+
+    # The look of the Windows settings app (ui/hitz_ui.c): the menus' deep blue, white heavy-italic type, yellow
+    # for what is selected, gunmetal buttons that light up in the cover's fire, and the art in the header.
+    BG, BAR, FIELD, TEXT, WHITE, DIM = "#0a1a3a", "#050c1c", "#080a0e", "#cedaec", "#f6f8fc", "#7688a6"
+    ORANGE, YELLOW, STEEL, CHROME, METAL, SEL = "#ff7a00", "#ffd400", "#38609c", "#c6ccd6", "#2e333c", "#102a5c"
+
+    def style(self, root):
+        root.configure(bg=self.BG)
+        s = ttk.Style(); s.theme_use("clam")
+        s.configure(".", background=self.BG, foreground=self.TEXT, fieldbackground=self.FIELD, bordercolor=self.STEEL,
+                    lightcolor=self.STEEL, darkcolor=self.BAR, troughcolor=self.FIELD, focuscolor=self.ORANGE,
+                    selectbackground=self.SEL, selectforeground=self.YELLOW, insertcolor=self.WHITE)
+        s.configure("TFrame", background=self.BG)
+        s.configure("TLabel", background=self.BG, foreground=self.TEXT)
+        s.configure("TNotebook", background=self.BG, bordercolor=self.STEEL, tabmargins=(2, 4, 2, 0))
+        s.configure("TNotebook.Tab", background=self.METAL, foreground=self.TEXT, padding=(18, 6),
+                    font=("DejaVu Sans", 10, "bold italic"), bordercolor=self.STEEL)
+        s.map("TNotebook.Tab", background=[("selected", self.SEL)], foreground=[("selected", self.YELLOW)])
+        s.configure("TButton", background=self.METAL, foreground=self.WHITE, bordercolor=self.CHROME,
+                    font=("DejaVu Sans", 10, "bold italic"))
+        s.map("TButton", background=[("pressed", "#d62218"), ("active", self.ORANGE)], foreground=[("active", "#0a0a0e")])
+        s.configure("TCheckbutton", background=self.BG, foreground=self.WHITE, indicatorbackground=self.FIELD,
+                    indicatorforeground=self.ORANGE)
+        s.map("TCheckbutton", background=[("active", self.BG)], foreground=[("disabled", self.DIM), ("active", self.YELLOW)])
+        s.configure("TCombobox", fieldbackground=self.FIELD, background=self.METAL, foreground=self.WHITE,
+                    arrowcolor=self.YELLOW, selectbackground=self.FIELD, selectforeground=self.WHITE)
+        s.map("TCombobox", fieldbackground=[("readonly", self.FIELD), ("disabled", "#1c222e")],
+              foreground=[("disabled", self.DIM)])
+        root.option_add("*TCombobox*Listbox.background", self.FIELD)
+        root.option_add("*TCombobox*Listbox.foreground", self.WHITE)
+        root.option_add("*TCombobox*Listbox.selectBackground", self.SEL)
+        root.option_add("*TCombobox*Listbox.selectForeground", self.YELLOW)
+        s.configure("Treeview", background=self.FIELD, fieldbackground=self.FIELD, foreground=self.WHITE, rowheight=22)
+        s.map("Treeview", background=[("selected", self.SEL)], foreground=[("selected", self.YELLOW)])
+        s.configure("Treeview.Heading", background=self.METAL, foreground=self.WHITE, font=("DejaVu Sans", 9, "bold italic"))
+
+    def header(self, root):
+        """The art strip: the rink and the fire, the puck, HITZ 20-03 and a slanted SETTINGS plate."""
+        c = tk.Canvas(root, width=600, height=100, bg=self.BAR, highlightthickness=0, bd=0); c.place(x=0, y=0)
+        here = os.path.dirname(os.path.abspath(__file__))
+        art = next((d for d in (os.path.join(here, "native", "ui", "art"), os.path.join(here, "..", "native", "ui", "art"))
+                    if os.path.isfile(os.path.join(d, "back.png"))), None)
+        self._art = []
+        if art:
+            try:
+                back = tk.PhotoImage(file=os.path.join(art, "back.png")).subsample(2)          # 760 x 600
+                c.create_image(-80, -440, image=back, anchor="nw"); self._art.append(back)     # the fire at the bottom edge
+                c.create_rectangle(0, 0, 600, 100, fill=self.BAR, stipple="gray50", outline="")
+                puck = tk.PhotoImage(file=os.path.join(art, "puck.png")).subsample(2)          # 64 x 64
+                c.create_image(12, 18, image=puck, anchor="nw"); self._art.append(puck)
+                wm = tk.PhotoImage(file=os.path.join(art, "wordmark.png")).subsample(3)        # 161 x 81
+                c.create_image(72, 12, image=wm, anchor="nw"); self._art.append(wm)
+            except tk.TclError:
+                pass
+        c.create_polygon(270, 30, 470, 30, 450, 70, 250, 70, fill=self.METAL, outline=self.CHROME, width=2)
+        c.create_text(360, 50, text="SETTINGS", fill=self.WHITE, font=("DejaVu Sans", 20, "bold italic"))
+        c.create_line(270, 75, 470, 75, fill=self.ORANGE, width=2)
+        c.create_line(0, 99, 600, 99, fill=self.ORANGE, width=2)
 
     def load(self):
         cp = configparser.ConfigParser(); cp.optionxform = str; cp.read(ini_path())

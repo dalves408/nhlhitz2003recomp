@@ -200,7 +200,8 @@ target_include_directories(${PROJECT_NAME} PRIVATE src src/recomp src/recomp/gen
     "${XBOXRECOMP_DIR}/include" "${XBOXRECOMP_DIR}/src/kernel")
 target_link_libraries(${PROJECT_NAME} PRIVATE xboxrecomp SDL2::SDL2 PkgConfig::EPOXY hitz_gl_texture_pack hitz_linux_performance)
 target_compile_definitions(${PROJECT_NAME} PRIVATE _GNU_SOURCE
-    HITZ_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/shaders")
+    HITZ_SHADER_DIR="${CMAKE_CURRENT_SOURCE_DIR}/src/shaders"
+    HITZ_UI_ART_DIR="${CMAKE_CURRENT_SOURCE_DIR}/ui/art")   # the F1/Esc overlays' pictures; the package has them in ../ui/art beside the player
 target_compile_options(${PROJECT_NAME} PRIVATE -g -fno-omit-frame-pointer)
 target_link_options(${PROJECT_NAME} PRIVATE -rdynamic)
 if(HITZ_SDL3)

@@ -235,6 +235,7 @@ def main():
         shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', root / 'menu_shortcuts.py')
         icon = project / 'native/resources/nhl_hitz_2003.png'
         shutil.copyfile(icon, root / 'icon.png')
+        shutil.copyfile(project / 'native/ui/art/linux_side.png', root / 'linux_side.png')   # Setup's sidebar art
         header = (source / 'native/installer/manifest.h').read_text()
         files = {json.loads(name): int(size) for name, size in re.findall(r'\{ ("[^"]+"), (\d+)ULL \}', header)}
         xbe_hash = bytes(map(int, re.search(r'XBE_SHA256\[32\] = \{([^}]+)', header)[1].split(','))).hex()
@@ -308,6 +309,9 @@ else: gui(b)
         metadata['generated_sources_sha256'] = generated_hash.hexdigest()
         (root / 'release.json').write_text(json.dumps(metadata, indent=2))
         shutil.copytree(source / 'native/src/shaders', player / 'native/src/shaders')
+        (player / 'native/ui/art').mkdir(parents=True)          # the overlays' pictures (scripts/make_ui_art.py)
+        for name in ('back.png', 'wordmark.png', 'puck.png'):
+            shutil.copyfile(source / 'native/ui/art' / name, player / 'native/ui/art' / name)
         shutil.copyfile(source / 'linux/nhl_config.py', player / 'nhl_config.py')
         shutil.copyfile(icon, player / 'icon.png')
         shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', player / 'menu_shortcuts.py')

@@ -4,6 +4,18 @@ One version number for both platforms; Linux files keep the `-linux` label where
 
 ## What changed
 
+**A new look, in the style of the game** (as Halo 2 Recomp did with its manuals): Settings (config.exe), the
+in-game Esc and F1 menus and Setup now share one look taken from NHL Hitz 20-03's menus, manual and cover -- the
+menus' deep blue with a faint rink seen from above and the cover's fire along the bottom, the manual's gunmetal
+header plates with a chrome rim, white heavy-italic titles, yellow for what is selected, buttons that light up
+in fire orange, and the A/B buttons in their colours in the in-game help bar. The puck and a chrome, fire-filled
+HITZ 20-03 sit at the top. All of it is original art drawn by `scripts/make_ui_art.py`; nothing is taken from the
+game. On Linux the AppImage's Setup, Settings and F1 menu use the same art and colours.
+- Settings is drawn by the program itself now (`native/ui/hitz_ui.c`, shared with the game's overlays): mouse
+  and keyboard both work (Ctrl+Tab or Page Up/Down change page, arrows choose and change, Enter changes a key,
+  Delete clears it, Ctrl+S saves). Its VSync default matches the game's (On).
+- Windows Setup and the texture add-on use Inno Setup's dark style with the same art behind every page.
+
 **More controllers (SDL3)**
 - Windows: every controller -- Xbox, PlayStation (DualShock 4, DualSense), Switch and most other pads -- is read
   through SDL3 (`SDL3.dll` is installed beside the game), the same way as on Linux; the player no longer uses
@@ -61,10 +73,10 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `fe95047eccf2915eb734a78c026f1d4fc403f9748f3923ef78c69a1c0632b313` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `14b239e36badb553969e8023dd0451073d5d6ff2d43475a9a626af168419cb1a` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `06c169d3bf3ce44db4b8498d1ced91ab3a4ee40f90552c05138f61b555f4b6d7` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `b0e818d80b31bbbc83f9c21257c50a236737fdf20c3256b50875a4f0062a8bd9` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `57447ceec789c135229b83c85d56f883560a342f677ad13ea973c541ad5b9849` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `7ce1b4d6cdb1b78599761699f648eab0eac9dc9023892ff4bcd47dc33cc6f3ec` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `62179182c217102d83136805f2bce99ecd9452e061af416cd342fd592b4a8439` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `d73fac7e1c84862d62d05c3f4c93460a4ff3410c4314b46cdc4a6034f472dedc` |
 
 Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing

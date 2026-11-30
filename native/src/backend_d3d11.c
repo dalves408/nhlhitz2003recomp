@@ -24,6 +24,7 @@
 #endif
 #include <windows.h>
 #include "nhl_data_dir.h"   /* overrides/: the portable data folder */
+#include "../ui/hitz_ui.h"  /* the Esc and F1 overlays' look, shared with config.exe */
 #include <tlhelp32.h>
 #include <dbghelp.h>      /* types only (RECOMP_FLIPTIME_PROF); dbghelp.dll is loaded at run time */
 #include <d3d11.h>
@@ -458,105 +459,166 @@ static void set_put(int i, int v)
     }
 }
 
-static void set_draw(void)
+static void quit_close(void);
+
+/* ---- the overlays' look: ui/hitz_ui.c, the same as config.exe -------------------------------------- */
+/* The surface both overlays draw on: a 32-bit picture the size of the game window, dimmed, that the
+ * layered window shows. ov_end makes the dialog opaque and puts it on screen. */
+typedef struct { HDC sdc, mdc; HBITMAP bm; HGDIOBJ oldbm; uint32_t *px; int cw, ch; POINT o; } OvSurf;
+
+static int ov_begin(OvSurf *s)
 {
-    RECT cr, rr;
-    POINT o = { 0, 0 };
-    int cw, ch, dw, dh, dx, dy, rh, i, x, y;
+    RECT cr;
     BITMAPINFO bi;
     void *bits = NULL;
-    HDC sdc, mdc;
-    HBITMAP bm;
-    HGDIOBJ oldbm, oldf;
-    HFONT ft, fr;
-    uint32_t *px;
+    int i;
+    memset(s, 0, sizeof *s);
+    if (!s_q_hwnd || !g.hwnd || IsIconic(g.hwnd)) return 0;
+    GetClientRect(g.hwnd, &cr);
+    ClientToScreen(g.hwnd, &s->o);
+    s->cw = cr.right; s->ch = cr.bottom;
+    if (s->cw <= 0 || s->ch <= 0) return 0;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = s->cw; bi.bmiHeader.biHeight = -s->ch;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    s->sdc = GetDC(NULL);
+    s->mdc = CreateCompatibleDC(s->sdc);
+    s->bm = CreateDIBSection(s->sdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+    if (!s->bm || !bits) {
+        if (s->bm) DeleteObject(s->bm);
+        DeleteDC(s->mdc); ReleaseDC(NULL, s->sdc);
+        return 0;
+    }
+    s->oldbm = SelectObject(s->mdc, s->bm);
+    s->px = (uint32_t *)bits;
+    for (i = 0; i < s->cw * s->ch; i++) s->px[i] = 0xA0000000u;          /* dim: black, alpha 160 */
+    return 1;
+}
+
+static void ov_end(OvSurf *s, const RECT *dialog)
+{
     BLENDFUNCTION bf;
     POINT p0 = { 0, 0 };
     SIZE sz;
-    HBRUSH br;
-
-    if (!s_q_hwnd || !g.hwnd || IsIconic(g.hwnd)) return;
-    GetClientRect(g.hwnd, &cr);
-    ClientToScreen(g.hwnd, &o);
-    cw = cr.right; ch = cr.bottom;
-    if (cw <= 0 || ch <= 0) return;
-    memset(&bi, 0, sizeof bi);
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = cw; bi.bmiHeader.biHeight = -ch;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-    sdc = GetDC(NULL);
-    mdc = CreateCompatibleDC(sdc);
-    bm = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (!bm || !bits) { if (bm) DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc); return; }
-    oldbm = SelectObject(mdc, bm);
-    px = (uint32_t *)bits;
-    for (i = 0; i < cw * ch; i++) px[i] = 0x96000000u;
-
-    rh = ch * 7 / 100; if (rh < 22) rh = 22;
-    dw = rh * 17;
-    if (dw > cw * 95 / 100) { dw = cw * 95 / 100; rh = dw / 17; }
-    dh = rh * 133 / 10;
-    dx = (cw - dw) / 2; dy = (ch - dh) / 2;
-    SetRect(&rr, dx, dy, dx + dw, dy + dh);
-    br = CreateSolidBrush(RGB(255, 122, 0)); FillRect(mdc, &rr, br); DeleteObject(br);
-    InflateRect(&rr, -(dh / 40 + 2), -(dh / 40 + 2));          /* the quit prompt's frame */
-    br = CreateSolidBrush(RGB(14, 22, 40)); FillRect(mdc, &rr, br); DeleteObject(br);
-
-    SetBkMode(mdc, TRANSPARENT);
-    ft = CreateFontA(-(rh * 80 / 100), 0, 0, 0, FW_BOLD, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Impact");
-    fr = CreateFontA(-(rh * 56 / 100), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Bahnschrift SemiCondensed");
-    oldf = SelectObject(mdc, ft);
-    SetTextColor(mdc, RGB(255, 255, 255));
-    SetRect(&rr, dx, dy + rh / 4, dx + dw, dy + rh * 13 / 10);
-    DrawTextA(mdc, "SETTINGS", -1, &rr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(mdc, fr);
-    for (i = 0; i < SET_ITEMS; i++) {
-        int sel = (i == s_set_sel);
-        char buf[96];
-        y = dy + rh * 14 / 10 + i * rh;
-        x = dx + rh / 3;
-        SetRect(&s_set_row[i], x, y, dx + dw - rh / 3, y + rh * 82 / 100);
-        br = CreateSolidBrush(sel ? RGB(255, 122, 0) : set_disabled(i) ? RGB(28, 34, 46) : RGB(52, 60, 78));   /* the quit prompt's buttons */
-        FillRect(mdc, &s_set_row[i], br); DeleteObject(br);
-        SetTextColor(mdc, sel ? RGB(10, 10, 14) : set_disabled(i) ? RGB(92, 100, 114) : RGB(200, 210, 225));
-        rr = s_set_row[i]; rr.left += rh / 3;
-        DrawTextA(mdc, SET_LABEL[i], -1, &rr, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
-        rr = s_set_row[i]; rr.right -= rh / 3;
-        if (set_count(i))
-            snprintf(buf, sizeof buf, "<  %s  >", set_text(i));
-        else if (i == IT_QUIT && s_set_armed)
-            snprintf(buf, sizeof buf, "press again to quit");
-        else if (i == IT_HIRES)
-            snprintf(buf, sizeof buf, "%s", set_text(i));
-        else
-            buf[0] = 0;
-        DrawTextA(mdc, buf, -1, &rr, DT_RIGHT | DT_VCENTER | DT_SINGLELINE);
-    }
-    SetTextColor(mdc, RGB(150, 162, 182));
-    SetRect(&rr, dx + rh / 3, dy + rh * 14 / 10 + SET_ITEMS * rh + rh / 6, dx + dw - rh / 3, dy + dh - rh / 8);
-    {
-        HFONT fh = CreateFontA(-(rh * 38 / 100), 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0, CLEARTYPE_QUALITY, 0, "Bahnschrift SemiCondensed");
-        HGDIOBJ prev = SelectObject(mdc, fh);
-        DrawTextA(mdc, "Up/Down choose, Left/Right change, Enter or A confirms. Saved automatically. F1, Esc or B closes.", -1, &rr, DT_LEFT | DT_WORDBREAK);
-        SelectObject(mdc, prev);
-        DeleteObject(fh);
-    }
-    SelectObject(mdc, oldf);
-    DeleteObject(ft); DeleteObject(fr);
+    int x, y;
     GdiFlush();
-    for (y = dy; y < dy + dh; y++)
-        for (x = dx; x < dx + dw; x++)
-            px[(size_t)y * cw + x] |= 0xFF000000u;
-
+    for (y = dialog->top < 0 ? 0 : dialog->top; y < dialog->bottom && y < s->ch; y++)   /* the dialog is opaque */
+        for (x = dialog->left < 0 ? 0 : dialog->left; x < dialog->right && x < s->cw; x++)
+            s->px[(size_t)y * s->cw + x] |= 0xFF000000u;
+#ifdef XRDBG
+    {   /* debug builds: RECOMP_OVERLAY_SHOT=<path> saves each overlay frame as <path>-<n>.bmp (for checking its look) */
+        const char *shot = getenv("RECOMP_OVERLAY_SHOT");
+        static int n;
+        if (shot && *shot) {
+            char path[MAX_PATH];
+            FILE *fp;
+            snprintf(path, sizeof path, "%s-%d.bmp", shot, ++n);
+            if ((fp = fopen(path, "wb")) != NULL) {
+                BITMAPFILEHEADER fh;
+                BITMAPINFOHEADER ih;
+                memset(&fh, 0, sizeof fh); memset(&ih, 0, sizeof ih);
+                ih.biSize = sizeof ih; ih.biWidth = s->cw; ih.biHeight = -s->ch; ih.biPlanes = 1; ih.biBitCount = 32;
+                fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof ih;
+                fh.bfSize = fh.bfOffBits + (DWORD)s->cw * s->ch * 4;
+                fwrite(&fh, sizeof fh, 1, fp); fwrite(&ih, sizeof ih, 1, fp);
+                fwrite(s->px, 4, (size_t)s->cw * s->ch, fp);
+                fclose(fp);
+            }
+        }
+    }
+#endif
     bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA;
-    sz.cx = cw; sz.cy = ch;
-    UpdateLayeredWindow(s_q_hwnd, sdc, &o, &sz, mdc, &p0, 0, &bf, ULW_ALPHA);
-    s_q_cw = cw; s_q_ch = ch; s_q_ox = o.x; s_q_oy = o.y;
-    SelectObject(mdc, oldbm);
-    DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc);
+    sz.cx = s->cw; sz.cy = s->ch;
+    UpdateLayeredWindow(s_q_hwnd, s->sdc, &s->o, &sz, s->mdc, &p0, 0, &bf, ULW_ALPHA);
+    s_q_cw = s->cw; s_q_ch = s->ch; s_q_ox = s->o.x; s_q_oy = s->o.y;
+    SelectObject(s->mdc, s->oldbm);
+    DeleteObject(s->bm); DeleteDC(s->mdc); ReleaseDC(NULL, s->sdc);
 }
 
-static void quit_close(void);
+/* The dialog's backdrop: the art (the fire at its foot) under dark glass, with a chrome edge. */
+static void ov_frame(HDC dc, const HzFonts *f, const RECT *d)
+{
+    RECT in = *d;
+    HBRUSH b = CreateSolidBrush(RGB(2, 9, 24));
+    FillRect(dc, d, b);
+    DeleteObject(b);
+    hz_art_draw(dc, HZ_ART_BACK, d, 1, 255);
+    InflateRect(&in, -hz_px(f, 2), -hz_px(f, 2));
+    hz_glass(dc, &in, hz_px(f, 22), HZ_PANEL, 150, HZ_CHROME);
+}
+
+/* The puck and the HITZ 20-03 wordmark at (x, y), h tall. Returns the right edge. */
+static int ov_brand(HDC dc, const HzFonts *f, int x, int y, int h)
+{
+    RECT pk, wm;
+    int ww = 0, wh = 1;
+    SetRect(&pk, x, y, x + h, y + h);
+    hz_art_draw(dc, HZ_ART_PUCK, &pk, 0, 255);
+    if (!hz_art_size(HZ_ART_WORDMARK, &ww, &wh)) return pk.right;
+    SetRect(&wm, pk.right - hz_px(f, 4), y + h / 20, pk.right - hz_px(f, 4) + (h * ww) / (wh ? wh : 1), y + h);
+    hz_art_draw(dc, HZ_ART_WORDMARK, &wm, 0, 255);
+    return wm.right;
+}
+
+/* The help bar: Xbox buttons and what they do, and a line for the keyboard. */
+static void ov_hints(HDC dc, const HzFonts *f, const RECT *bar, const char *a, const char *b, const char *keys)
+{
+    int x = bar->left, h = bar->bottom - bar->top;
+    RECT kr;
+    x += hz_pad_hint(dc, f, x, bar->top, h, 'A', a) + hz_px(f, 22);
+    x += hz_pad_hint(dc, f, x, bar->top, h, 'B', b) + hz_px(f, 22);
+    SetRect(&kr, x, bar->top, bar->right, bar->bottom);
+    hz_text(dc, f->fine, HZ_TEXT, &kr, keys, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+
+static void set_draw(void)
+{
+    OvSurf s;
+    HzFonts f;
+    RECT d, plate, row, bar;
+    int dw, dh, dx, dy, i, rh, x0, x1, y, right;
+    float sc;
+    if (!ov_begin(&s)) return;
+    dw = s.cw * 92 / 100;
+    if (dw > s.ch * 125 / 100) dw = s.ch * 125 / 100;
+    sc = dw / 760.0f;
+    dh = (int)(600 * sc);
+    if (dh > s.ch * 96 / 100) { dh = s.ch * 96 / 100; sc = dh / 600.0f; dw = (int)(760 * sc); }
+    dx = (s.cw - dw) / 2; dy = (s.ch - dh) / 2;
+    SetRect(&d, dx, dy, dx + dw, dy + dh);
+    hz_fonts_make(&f, sc);
+    ov_frame(s.mdc, &f, &d);
+
+    right = ov_brand(s.mdc, &f, dx + hz_px(&f, 18), dy + hz_px(&f, 12), hz_px(&f, 78));
+    SetRect(&plate, right + hz_px(&f, 22), dy + hz_px(&f, 30),
+            right + hz_px(&f, 22) + hz_text_width(s.mdc, f.title, "SETTINGS") + hz_px(&f, 70), dy + hz_px(&f, 72));
+    hz_plate(s.mdc, &f, &plate, "SETTINGS");
+
+    rh = hz_px(&f, 40);
+    x0 = dx + hz_px(&f, 30); x1 = dx + dw - hz_px(&f, 30);
+    y = dy + hz_px(&f, 108);
+    for (i = 0; i < IT_CLOSE; i++) {
+        char value[96];
+        int sel = (i == s_set_sel);
+        SetRect(&row, x0, y, x1, y + rh - hz_px(&f, 6));
+        snprintf(value, sizeof value, "%s", set_text(i));
+        hz_option_row(s.mdc, &f, &row, SET_LABEL[i], value, sel, 0, set_disabled(i), NULL, NULL);
+        s_set_row[i] = row;
+        y += rh;
+    }
+    {   /* Close menu and Quit game as the two buttons under the list */
+        int bw = hz_px(&f, 250), by = y + hz_px(&f, 8), bh = hz_px(&f, 40);
+        SetRect(&s_set_row[IT_CLOSE], x0, by, x0 + bw, by + bh);
+        SetRect(&s_set_row[IT_QUIT], x1 - bw, by, x1, by + bh);
+        hz_button(s.mdc, &f, &s_set_row[IT_CLOSE], "CLOSE MENU", s_set_sel == IT_CLOSE, 0);
+        hz_button(s.mdc, &f, &s_set_row[IT_QUIT], s_set_armed ? "PRESS AGAIN TO QUIT" : "QUIT GAME", s_set_sel == IT_QUIT, 0);
+    }
+    SetRect(&bar, x0, dy + dh - hz_px(&f, 46), x1, dy + dh - hz_px(&f, 22));
+    ov_hints(s.mdc, &f, &bar, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Saved automatically.  F1 or Esc closes.");
+    hz_fonts_free(&f);
+    ov_end(&s, &d);
+}
 
 /* Left/Right/Enter on line i. */
 static void set_change(int i, int dir)
@@ -611,79 +673,40 @@ static LRESULT CALLBACK quit_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
 
 static void quit_draw(void)
 {
-    RECT cr;
+    OvSurf s;
+    HzFonts f;
+    RECT d, plate, bar;
+    int dw, dh, dx, dy, bw, bh, by, i, pw, bx;
+    float sc;
     if (s_set_active) { set_draw(); return; }
-    POINT o = { 0, 0 };
-    int cw, ch, dw, dh, dx, dy, bw, bh, by, x, y, i;
-    BITMAPINFO bi;
-    void *bits = NULL;
-    HDC sdc, mdc;
-    HBITMAP bm;
-    HGDIOBJ oldbm, oldf;
-    HFONT ft, fb;
-    uint32_t *px;
-    BLENDFUNCTION bf;
-    POINT p0 = { 0, 0 };
-    SIZE sz;
-    RECT dr;
-    HBRUSH br;
-
-    if (!s_q_hwnd || !g.hwnd || IsIconic(g.hwnd)) return;
-    GetClientRect(g.hwnd, &cr);
-    ClientToScreen(g.hwnd, &o);
-    cw = cr.right; ch = cr.bottom;
-    if (cw <= 0 || ch <= 0) return;
-    memset(&bi, 0, sizeof bi);
-    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-    bi.bmiHeader.biWidth = cw; bi.bmiHeader.biHeight = -ch;
-    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
-    sdc = GetDC(NULL);
-    mdc = CreateCompatibleDC(sdc);
-    bm = CreateDIBSection(sdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-    if (!bm || !bits) { if (bm) DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc); return; }
-    oldbm = SelectObject(mdc, bm);
-    px = (uint32_t *)bits;
-    for (i = 0; i < cw * ch; i++) px[i] = 0x96000000u;          /* dim: black, alpha 150 */
-
-    dw = ch * 4 / 5; if (dw > cw * 9 / 10) dw = cw * 9 / 10;
-    dh = dw * 9 / 20;
-    dx = (cw - dw) / 2; dy = (ch - dh) / 2;
-    SetRect(&dr, dx, dy, dx + dw, dy + dh);
-    br = CreateSolidBrush(RGB(255, 122, 0)); FillRect(mdc, &dr, br); DeleteObject(br);
-    InflateRect(&dr, -dh / 40 - 2, -dh / 40 - 2);
-    br = CreateSolidBrush(RGB(14, 22, 40)); FillRect(mdc, &dr, br); DeleteObject(br);
-
-    bw = dw * 3 / 10; bh = dh * 28 / 100; by = dy + dh * 58 / 100;
-    SetRect(&s_q_btn[0], dx + dw / 2 - bw - dw / 25, by, dx + dw / 2 - dw / 25, by + bh);
-    SetRect(&s_q_btn[1], dx + dw / 2 + dw / 25, by, dx + dw / 2 + dw / 25 + bw, by + bh);
-    SetBkMode(mdc, TRANSPARENT);
-    ft = CreateFontA(-(dh * 17 / 100), 0, 0, 0, FW_MEDIUM, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Bahnschrift SemiCondensed");
-    fb = CreateFontA(-(dh * 15 / 100), 0, 0, 0, FW_MEDIUM, 0, 0, 0, DEFAULT_CHARSET, 0, 0, ANTIALIASED_QUALITY, 0, "Bahnschrift SemiCondensed");
-    oldf = SelectObject(mdc, ft);
-    SetTextColor(mdc, RGB(255, 255, 255));
-    SetRect(&dr, dx, dy + dh * 12 / 100, dx + dw, dy + dh * 50 / 100);
-    DrawTextA(mdc, "Do you want to quit?", -1, &dr, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
-    SelectObject(mdc, fb);
-    for (i = 0; i < 2; i++) {
-        int on = (s_q_sel == i);
-        br = CreateSolidBrush(on ? RGB(255, 122, 0) : RGB(52, 60, 78));
-        FillRect(mdc, &s_q_btn[i], br); DeleteObject(br);
-        SetTextColor(mdc, on ? RGB(10, 10, 14) : RGB(200, 210, 225));
-        DrawTextA(mdc, i ? "YES" : "NO", -1, &s_q_btn[i], DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+    if (!ov_begin(&s)) return;
+    dw = s.cw * 70 / 100;
+    if (dw > s.ch * 110 / 100) dw = s.ch * 110 / 100;
+    sc = dw / 600.0f;
+    dh = (int)(330 * sc);
+    dx = (s.cw - dw) / 2; dy = (s.ch - dh) / 2;
+    SetRect(&d, dx, dy, dx + dw, dy + dh);
+    hz_fonts_make(&f, sc);
+    ov_frame(s.mdc, &f, &d);
+    {   /* the puck and the wordmark, centred */
+        int ww = 0, wh = 1, h = hz_px(&f, 74), total;
+        hz_art_size(HZ_ART_WORDMARK, &ww, &wh);
+        total = h + (ww ? h * ww / (wh ? wh : 1) - hz_px(&f, 4) : 0);
+        ov_brand(s.mdc, &f, dx + (dw - total) / 2, dy + hz_px(&f, 16), h);
     }
-    SelectObject(mdc, oldf);
-    DeleteObject(ft); DeleteObject(fb);
-    GdiFlush();
-    for (y = dy; y < dy + dh; y++)                                /* the dialog itself is opaque */
-        for (x = dx; x < dx + dw; x++)
-            px[(size_t)y * cw + x] |= 0xFF000000u;
-
-    bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA;
-    sz.cx = cw; sz.cy = ch;
-    UpdateLayeredWindow(s_q_hwnd, sdc, &o, &sz, mdc, &p0, 0, &bf, ULW_ALPHA);
-    s_q_cw = cw; s_q_ch = ch; s_q_ox = o.x; s_q_oy = o.y;
-    SelectObject(mdc, oldbm);
-    DeleteObject(bm); DeleteDC(mdc); ReleaseDC(NULL, sdc);
+    pw = hz_text_width(s.mdc, f.title, "QUIT THE GAME?") + hz_px(&f, 80);
+    SetRect(&plate, dx + (dw - pw) / 2, dy + hz_px(&f, 108), dx + (dw + pw) / 2, dy + hz_px(&f, 152));
+    hz_plate(s.mdc, &f, &plate, "QUIT THE GAME?");
+    bw = hz_px(&f, 170); bh = hz_px(&f, 46); by = dy + hz_px(&f, 186);
+    bx = dx + dw / 2;
+    SetRect(&s_q_btn[0], bx - bw - hz_px(&f, 14), by, bx - hz_px(&f, 14), by + bh);
+    SetRect(&s_q_btn[1], bx + hz_px(&f, 14), by, bx + hz_px(&f, 14) + bw, by + bh);
+    for (i = 0; i < 2; i++)
+        hz_button(s.mdc, &f, &s_q_btn[i], i ? "YES" : "NO", s_q_sel == i, 0);
+    SetRect(&bar, dx + hz_px(&f, 30), dy + dh - hz_px(&f, 54), dx + dw - hz_px(&f, 30), dy + dh - hz_px(&f, 30));
+    ov_hints(s.mdc, &f, &bar, "SELECT", "BACK", "Left/Right and Enter, or Esc.");
+    hz_fonts_free(&f);
+    ov_end(&s, &d);
 }
 
 static void quit_open(void)

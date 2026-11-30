@@ -49,7 +49,11 @@ MinVersion=10.0
 AppMutex={#GameMutexNames}
 CloseApplications=no
 SetupIconFile=..\resources\nhl_hitz_2003.ico
-WizardSmallImageFile=wizard_small_55.bmp,wizard_small_64.bmp,wizard_small_80.bmp,wizard_small_96.bmp,wizard_small_128.bmp
+; the same look as the game's Setup (scripts/make_ui_art.py)
+WizardSmallImageFile=..\ui\art\wizard_small_55.png,..\ui\art\wizard_small_64.png,..\ui\art\wizard_small_80.png,..\ui\art\wizard_small_96.png,..\ui\art\wizard_small_128.png
+WizardImageFile=..\ui\art\wizard_image.png
+WizardBackImageFile=..\ui\art\wizard_back.png
+DefaultDialogFontName=Bahnschrift
 #ifdef DownloadBuild
 OutputBaseFilename=NHLHitz2003-HiRes-Textures-{#PackVersion}-Setup
 ArchiveExtraction=enhanced/nopassword
@@ -60,7 +64,7 @@ Compression=lzma2/max
 SolidCompression=yes
 ; Keep compression resource use bounded while other work runs on the host.
 LZMANumBlockThreads=1
-WizardStyle=modern
+WizardStyle=modern dark polar hidebevels
 
 [Messages]
 #ifdef DownloadBuild

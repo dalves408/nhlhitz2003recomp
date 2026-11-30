@@ -147,52 +147,134 @@ static void set_put(int i,int v)
 }
 /* ---- drawing: one small program, quads from two alpha atlases ---- */
 typedef struct{float x,y,u,v,r,g,b,a;}OvVert;
-static GLuint ov_prog,ov_vao,ov_vbo,ov_tex[2];static GLint ov_usz;
+/* The look of ui/hitz_ui.c (config.exe and the Windows overlays): the art from scripts/make_ui_art.py
+ * (ui/art/back.png, wordmark.png, puck.png, found beside the player like the shaders), dark glass with
+ * a chrome edge, the manual's gunmetal plates, spinner rows with the selected one in yellow, fire
+ * buttons and the A/B help bar. Textures 0/1 are the font atlases (alpha in .r), 2-4 the pictures. */
+#include <png.h>
+#ifndef HITZ_UI_ART_DIR
+#define HITZ_UI_ART_DIR ""
+#endif
+enum{OV_ART_BACK=2,OV_ART_WORDMARK,OV_ART_PUCK,OV_TEX_N};
+static GLuint ov_prog,ov_vao,ov_vbo,ov_tex[OV_TEX_N];static GLint ov_usz,ov_umode;
+static int ov_art_w[OV_TEX_N],ov_art_h[OV_TEX_N];
 static OvVert ov_buf[24000];static int ov_n,ov_cur;
 static float ov_sw,ov_sh;
+/* RGBA, from $HITZ_UI_ART, ../ui/art beside the player (the packaged layout) or the source tree */
+static int ov_art_load(int slot,const char *name)
+{
+    char path[4096],exe[4096];const char *env=getenv("HITZ_UI_ART");png_image im;
+    const char *dirs[3]={env,NULL,HITZ_UI_ART_DIR};
+    ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
+    static char beside[4096];
+    if(n>0){char *sl;exe[n]=0;sl=strrchr(exe,'/');if(sl){*sl=0;snprintf(beside,sizeof beside,"%s/../ui/art",exe);dirs[1]=beside;}}
+    for(int d=0;d<3;d++){
+        if(!dirs[d]||!*dirs[d])continue;
+        snprintf(path,sizeof path,"%s/%s",dirs[d],name);
+        memset(&im,0,sizeof im);im.version=PNG_IMAGE_VERSION;
+        if(!png_image_begin_read_from_file(&im,path))continue;
+        im.format=PNG_FORMAT_RGBA;
+        unsigned char *px=malloc(PNG_IMAGE_SIZE(im));
+        if(!px){png_image_free(&im);return 0;}
+        if(!png_image_finish_read(&im,NULL,px,0,NULL)){free(px);png_image_free(&im);continue;}
+        glBindTexture(GL_TEXTURE_2D,ov_tex[slot]);
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,(GLsizei)im.width,(GLsizei)im.height,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+        ov_art_w[slot]=(int)im.width;ov_art_h[slot]=(int)im.height;free(px);
+        return 1;
+    }
+    fprintf(stderr,"[GL-OVERLAY] %s not found: plain drawing\n",name);
+    return 0;
+}
 static void ov_gl_init(void)
 {
     if(ov_prog)return;
     static const char *vsrc="#version 330 core\nlayout(location=0) in vec2 p;layout(location=1) in vec2 t;layout(location=2) in vec4 c;uniform vec2 sz;out vec2 vt;out vec4 vc;\n"
         "void main(){vt=t;vc=c;gl_Position=vec4(p.x/sz.x*2.0-1.0,1.0-p.y/sz.y*2.0,0.0,1.0);}\n";
-    static const char *fsrc="#version 330 core\nin vec2 vt;in vec4 vc;uniform sampler2D tx;out vec4 o;\nvoid main(){o=vec4(vc.rgb,vc.a*texture(tx,vt).r);}\n";
+    static const char *fsrc="#version 330 core\nin vec2 vt;in vec4 vc;uniform sampler2D tx;uniform int mode;out vec4 o;\n"
+        "void main(){vec4 t=texture(tx,vt);o=mode==1?t*vc:vec4(vc.rgb,vc.a*t.r);}\n";
     GLuint vs=glCreateShader(GL_VERTEX_SHADER),fs=glCreateShader(GL_FRAGMENT_SHADER);
     glShaderSource(vs,1,&vsrc,NULL);glCompileShader(vs);glShaderSource(fs,1,&fsrc,NULL);glCompileShader(fs);
     ov_prog=glCreateProgram();glAttachShader(ov_prog,vs);glAttachShader(ov_prog,fs);glLinkProgram(ov_prog);
     {GLint ok=0;glGetProgramiv(ov_prog,GL_LINK_STATUS,&ok);if(!ok)fprintf(stderr,"[GL-OVERLAY] program link failed\n");}
-    ov_usz=glGetUniformLocation(ov_prog,"sz");
+    ov_usz=glGetUniformLocation(ov_prog,"sz");ov_umode=glGetUniformLocation(ov_prog,"mode");
     glGenVertexArrays(1,&ov_vao);glBindVertexArray(ov_vao);glGenBuffers(1,&ov_vbo);glBindBuffer(GL_ARRAY_BUFFER,ov_vbo);
     glEnableVertexAttribArray(0);glVertexAttribPointer(0,2,GL_FLOAT,GL_FALSE,sizeof(OvVert),(void*)0);
     glEnableVertexAttribArray(1);glVertexAttribPointer(1,2,GL_FLOAT,GL_FALSE,sizeof(OvVert),(void*)8);
     glEnableVertexAttribArray(2);glVertexAttribPointer(2,4,GL_FLOAT,GL_FALSE,sizeof(OvVert),(void*)16);
-    glGenTextures(2,ov_tex);
+    glGenTextures(OV_TEX_N,ov_tex);
     for(int i=0;i<2;i++){glBindTexture(GL_TEXTURE_2D,ov_tex[i]);glPixelStorei(GL_UNPACK_ALIGNMENT,1);
         glTexImage2D(GL_TEXTURE_2D,0,GL_R8,i?font_body_w:font_title_w,i?font_body_h:font_title_h,0,GL_RED,GL_UNSIGNED_BYTE,i?font_body_px:font_title_px);
         glPixelStorei(GL_UNPACK_ALIGNMENT,4);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
         glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);}
+    ov_art_load(OV_ART_BACK,"back.png");ov_art_load(OV_ART_WORDMARK,"wordmark.png");ov_art_load(OV_ART_PUCK,"puck.png");
 }
 static void ov_flush(void)
 {
-    if(!ov_n)return;glBindTexture(GL_TEXTURE_2D,ov_tex[ov_cur]);
+    if(!ov_n)return;glBindTexture(GL_TEXTURE_2D,ov_tex[ov_cur]);glUniform1i(ov_umode,ov_cur>=OV_ART_BACK);
     glBufferData(GL_ARRAY_BUFFER,(GLsizeiptr)(ov_n*sizeof(OvVert)),ov_buf,GL_STREAM_DRAW);glDrawArrays(GL_TRIANGLES,0,ov_n);ov_n=0;
+}
+static void ov_vert(float x,float y,float u,float v,unsigned rgb,float a)
+{
+    OvVert q={x,y,u,v,((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,a};ov_buf[ov_n++]=q;
+}
+/* any four corners (top left, top right, bottom right, bottom left), top and bottom colours */
+static void ov_quad4(int tex,const float *xy,const float *uv,unsigned top,unsigned bot,float a)
+{
+    static const int ix[6]={0,1,2,0,2,3};
+    if(tex!=ov_cur){ov_flush();ov_cur=tex;}if(ov_n+6>(int)(sizeof ov_buf/sizeof ov_buf[0]))ov_flush();
+    for(int i=0;i<6;i++){int k=ix[i];ov_vert(xy[k*2],xy[k*2+1],uv[k*2],uv[k*2+1],k<2?top:bot,a);}
 }
 static void ov_quad(int font,float x0,float y0,float x1,float y1,float u0,float v0,float u1,float v1,unsigned rgb,float a)
 {
-    if(font!=ov_cur){ov_flush();ov_cur=font;}if(ov_n+6>(int)(sizeof ov_buf/sizeof ov_buf[0]))ov_flush();
-    float r=((rgb>>16)&255)/255.f,g=((rgb>>8)&255)/255.f,b=(rgb&255)/255.f;
-    OvVert q[4]={{x0,y0,u0,v0,r,g,b,a},{x1,y0,u1,v0,r,g,b,a},{x1,y1,u1,v1,r,g,b,a},{x0,y1,u0,v1,r,g,b,a}};
-    static const int ix[6]={0,1,2,0,2,3};for(int i=0;i<6;i++)ov_buf[ov_n++]=q[ix[i]];
+    float xy[8]={x0,y0,x1,y0,x1,y1,x0,y1},uv[8]={u0,v0,u1,v0,u1,v1,u0,v1};ov_quad4(font,xy,uv,rgb,rgb,a);
 }
 #define FONT_W(f) ((f)?font_body_w:font_title_w)
 #define FONT_H(f) ((f)?font_body_h:font_title_h)
 #define FONT_CW(f) ((f)?font_body_cw:font_title_cw)
 #define FONT_CH(f) ((f)?font_body_ch:font_title_ch)
 #define FONT_ADV(f) ((f)?font_body_adv:font_title_adv)
-static void ov_rect(float x0,float y0,float x1,float y1,unsigned rgb,float a)
+static void ov_solid_uv(float *uv)
 {   /* the solid block in the body atlas's last cell */
-    float cw=font_body_cw,ch=font_body_ch,cx=(95%16)*cw+cw/2,cy=(95/16)*ch+ch/2;
-    ov_quad(1,x0,y0,x1,y1,cx/font_body_w,cy/font_body_h,cx/font_body_w,cy/font_body_h,rgb,a);
+    float cw=font_body_cw,ch=font_body_ch,cx=((95%16)*cw+cw/2)/font_body_w,cy=((95/16)*ch+ch/2)/font_body_h;
+    for(int i=0;i<4;i++){uv[i*2]=cx;uv[i*2+1]=cy;}
+}
+static void ov_rect(float x0,float y0,float x1,float y1,unsigned rgb,float a)
+{
+    float xy[8]={x0,y0,x1,y0,x1,y1,x0,y1},uv[8];ov_solid_uv(uv);ov_quad4(1,xy,uv,rgb,rgb,a);
+}
+/* a parallelogram slanted by k at each end, shaded top to bottom */
+static void ov_slant(float x0,float y0,float x1,float y1,float k,unsigned top,unsigned bot,float a)
+{
+    float xy[8]={x0+k,y0,x1,y0,x1-k,y1,x0,y1},uv[8];ov_solid_uv(uv);ov_quad4(1,xy,uv,top,bot,a);
+}
+static void ov_line(float x0,float y0,float x1,float y1,float w,unsigned rgb,float a)
+{   /* a straight edge as a thin quad */
+    float dx=x1-x0,dy=y1-y0,l=sqrtf(dx*dx+dy*dy);if(l<=0)return;float nx=-dy/l*w/2,ny=dx/l*w/2;
+    float xy[8]={x0+nx,y0+ny,x1+nx,y1+ny,x1-nx,y1-ny,x0-nx,y0-ny},uv[8];ov_solid_uv(uv);ov_quad4(1,xy,uv,rgb,rgb,a);
+}
+static void ov_slant_edge(float x0,float y0,float x1,float y1,float k,float w,unsigned rgb)
+{
+    ov_line(x0+k,y0,x1,y0,w,rgb,1);ov_line(x1,y0,x1-k,y1,w,rgb,1);ov_line(x1-k,y1,x0,y1,w,rgb,1);ov_line(x0,y1,x0+k,y0,w,rgb,1);
+}
+static void ov_box_edge(float x0,float y0,float x1,float y1,float w,unsigned rgb)
+{
+    ov_rect(x0,y0,x1,y0+w,rgb,1);ov_rect(x0,y1-w,x1,y1,rgb,1);ov_rect(x0,y0,x0+w,y1,rgb,1);ov_rect(x1-w,y0,x1,y1,rgb,1);
+}
+static void ov_tri(float cx,float cy,float s,int dir,unsigned rgb)
+{
+    float xy[8]={cx-dir*s,cy-s,cx+dir*s,cy,cx+dir*s,cy,cx-dir*s,cy+s},uv[8];ov_solid_uv(uv);ov_quad4(1,xy,uv,rgb,rgb,1);
+}
+/* a picture into the box: cover crops it (keeping the bottom), otherwise it fits inside, centred */
+static void ov_art(int slot,float x0,float y0,float x1,float y1,int cover,float a)
+{
+    float w=(float)ov_art_w[slot],h=(float)ov_art_h[slot],dw=x1-x0,dh=y1-y0,u0=0,v0=0,u1=1,v1=1;
+    if(w<=0||h<=0||dw<=0||dh<=0)return;
+    if(cover){if(w*dh>h*dw){float sw=h*dw/dh;u0=(w-sw)/2/w;u1=1-u0;}else{float sh=w*dh/dw;v0=(h-sh)/h;}}
+    else{if(w*dh>h*dw){float nh=h*dw/w;y0+=(dh-nh)/2;y1=y0+nh;}else{float nw=w*dh/h;x0+=(dw-nw)/2;x1=x0+nw;}}
+    float xy[8]={x0,y0,x1,y0,x1,y1,x0,y1},uv[8]={u0,v0,u1,v0,u1,v1,u0,v1};ov_quad4(slot,xy,uv,0xFFFFFF,0xFFFFFF,a);
 }
 static float ov_text_w(int f,const char *s,float px){float w=0;for(;*s;s++){int c=(unsigned char)*s;if(c<32||c>126)c='?';w+=FONT_ADV(f)[c-32];}return w*px/48.f;}
 /* item 25: the largest size <= px at which s fits in maxw (glyph overhang included) */
@@ -206,6 +288,69 @@ static void ov_text(int f,const char *s,float px,float x0,float x1,float cy,int 
         if(c!=' ')ov_quad(f,x-2*k,y,x+(cw-2)*k,y+ch*k,u/FONT_W(f),v/FONT_H(f),(u+cw-2)/FONT_W(f),(v+ch)/FONT_H(f),rgb,1);
         x+=FONT_ADV(f)[i]*k;}
 }
+#define OV_WHITE 0xF6F8FC
+#define OV_TEXT 0xCEDAEC
+#define OV_DIM 0x7688A6
+#define OV_YELLOW 0xFFD400
+#define OV_ORANGE 0xFF7A00
+#define OV_RED 0xD62218
+#define OV_CHROME 0xC6CCD6
+#define OV_STEEL 0x38609C
+#define OV_PANEL 0x071024
+/* the dialog's backdrop: the art (the fire at its foot) under dark glass, with a chrome edge */
+static void ov_frame(float x0,float y0,float x1,float y1,float s)
+{
+    ov_rect(x0,y0,x1,y1,0x020918,1);
+    ov_art(OV_ART_BACK,x0,y0,x1,y1,1,1);
+    ov_rect(x0,y0,x1,y1,OV_PANEL,150/255.f);
+    ov_box_edge(x0,y0,x1,y1,2*s,OV_CHROME);
+}
+/* the puck and the HITZ 20-03 wordmark, h tall; returns the right edge */
+static float ov_brand(float x,float y,float h)
+{
+    ov_art(OV_ART_PUCK,x,y,x+h,y+h,0,1);
+    if(ov_art_h[OV_ART_WORDMARK]<=0)return x+h;
+    float w=h*ov_art_w[OV_ART_WORDMARK]/ov_art_h[OV_ART_WORDMARK];
+    ov_art(OV_ART_WORDMARK,x+h*0.95f,y+h/20,x+h*0.95f+w,y+h,0,1);
+    return x+h*0.95f+w;
+}
+/* the manual's header plate with a title */
+static void ov_plate(float x0,float y0,float x1,float y1,const char *t,float s)
+{
+    float k=(y1-y0)/2;
+    ov_slant(x0,y0,x1,y1,k,0x545A66,0x16191F,1);ov_slant_edge(x0,y0,x1,y1,k,2*s,OV_CHROME);
+    ov_rect(x0+k,y1+3*s,x1,y1+5*s,OV_ORANGE,1);ov_rect(x0+k+2*s,y1+6*s,x1-40*s,y1+7*s,OV_RED,1);
+    ov_text(0,t,ov_fit(0,t,(y1-y0)*0.78f,x1-x0-2*k),x0+k,x1-k,(y0+y1)/2,1,OV_WHITE);
+}
+static void ov_button(float x0,float y0,float x1,float y1,const char *t,int sel,float s)
+{
+    float k=10*s;
+    if(sel){ov_slant(x0,y0,x1,y1,k,0xFFA018,OV_RED,1);ov_slant_edge(x0,y0,x1,y1,k,1.5f*s,OV_YELLOW);}
+    else{ov_slant(x0,y0,x1,y1,k,0x545A66,0x16191F,1);ov_slant_edge(x0,y0,x1,y1,k,1.5f*s,OV_CHROME);}
+    ov_text(0,t,ov_fit(0,t,(y1-y0)*0.62f,x1-x0-2*k),x0,x1,(y0+y1)/2,1,OV_WHITE);
+}
+/* a setting: label, then "<  value  >" */
+static void ov_option(float x0,float y0,float x1,float y1,const char *label,const char *value,int sel,int dis,float s)
+{
+    float bw=(x1-x0)*0.46f,h=y1-y0,tp=h*0.62f;
+    if(sel){ov_rect(x0,y0,x1,y1,0x102A5C,1);ov_box_edge(x0,y0,x1,y1,1*s,OV_STEEL);ov_rect(x0,y0+6*s,x0+4*s,y1,OV_ORANGE,1);}
+    ov_text(1,label,ov_fit(1,label,tp,x1-bw-x0-24*s),x0+16*s,x1,(y0+y1)/2,0,dis?OV_DIM:sel?OV_YELLOW:OV_TEXT);
+    float bx0=x1-bw,bx1=x1-6*s,by0=y0+3*s,by1=y1-3*s,a=by1-by0;
+    ov_rect(bx0,by0,bx1,by1,0x080A0E,1);ov_box_edge(bx0,by0,bx1,by1,1*s,sel&&!dis?OV_CHROME:OV_STEEL);
+    unsigned arrow=dis?OV_DIM:sel?OV_YELLOW:OV_DIM;
+    ov_tri(bx0+a/2,(by0+by1)/2,4*s,-1,arrow);ov_tri(bx1-a/2,(by0+by1)/2,4*s,1,arrow);
+    ov_text(1,value,ov_fit(1,value,tp*0.95f,bw-2*a),bx0+a,bx1-a,(by0+by1)/2,1,dis?OV_DIM:OV_WHITE);
+}
+/* the help bar: Xbox buttons in their colours, what they do, and a line for the keyboard */
+static void ov_hints(float x0,float x1,float cy,float h,const char *a,const char *b,const char *keys,float s)
+{
+    const char *lab[2]={a,b};const char *btn[2]={"A","B"};unsigned col[2]={0x40BA34,0xDE2622};float x=x0;
+    for(int i=0;i<2;i++){
+        ov_rect(x,cy-h/2,x+h,cy+h/2,col[i],1);ov_box_edge(x,cy-h/2,x+h,cy+h/2,1*s,OV_CHROME);
+        ov_text(1,btn[i],h*0.8f,x,x+h,cy,1,OV_WHITE);x+=h+6*s;
+        ov_text(0,lab[i],h*0.8f,x,x1,cy,0,OV_WHITE);x+=ov_text_w(0,lab[i],h*0.8f)+22*s;}
+    ov_text(1,keys,ov_fit(1,keys,h*0.62f,x1-x),x,x1,cy,2,OV_TEXT);
+}
 static void ov_draw(int cw,int ch)
 {
     ov_gl_init();ov_sw=(float)cw;ov_sh=(float)ch;
@@ -214,40 +359,44 @@ static void ov_draw(int cw,int ch)
     glColorMask(1,1,1,1);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(ov_prog);glUniform2f(ov_usz,(float)cw,(float)ch);glUniform1i(glGetUniformLocation(ov_prog,"tx"),0);
     glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindVertexArray(ov_vao);glBindBuffer(GL_ARRAY_BUFFER,ov_vbo);ov_n=0;ov_cur=1;
-    ov_rect(0,0,(float)cw,(float)ch,0,150/255.f);                         /* dim: black, alpha 150 */
+    ov_rect(0,0,(float)cw,(float)ch,0,160/255.f);                         /* dim: black, alpha 160 */
     if(ov_mode==1||ov_mode==3){int rs=ov_mode==3;
-        const char *msg=rs?"Restart now to apply changes?":"Do you want to quit?";
-        float dw=ch*4/5.f;if(dw>cw*0.9f)dw=cw*0.9f;float dh=dw*9/20,pad=dh*0.12f,tp=dh*0.17f*1.25f;
-        {float need=ov_text_w(1,msg,tp)+tp/12.f+2*pad;if(need>dw)dw=need<cw*0.95f?need:cw*0.95f;}   /* grow to the text, then clamp */
-        tp=ov_fit(1,msg,tp,dw-2*pad);
-        float dx=(cw-dw)/2,dy=(ch-dh)/2,in=dh/40+2;
-        ov_rect(dx,dy,dx+dw,dy+dh,0xFF7A00,1);ov_rect(dx+in,dy+in,dx+dw-in,dy+dh-in,0x0E1628,1);
-        ov_text(1,msg,tp,dx+pad,dx+dw-pad,dy+dh*0.31f,1,0xFFFFFF);
-        float bw=dh*2/3,bh=dh*0.28f,by=dy+dh*0.58f;
-        for(int i=0;i<2;i++){float bx=i?dx+dw/2+dh/20:dx+dw/2-bw-dh/20;int on=ov_qsel==i;
-            ov_rect(bx,by,bx+bw,by+bh,on?0xFF7A00:0x343C4E,1);{const char *bl=i?"YES":rs?"LATER":"NO";ov_text(1,bl,ov_fit(1,bl,dh*0.15f*1.25f,bw-bh*0.4f),bx,bx+bw,by+bh/2,1,on?0x0A0A0E:0xC8D2E1);}}
+        const char *msg=rs?"RESTART NOW?":"QUIT THE GAME?";
+        float dw=cw*0.70f;if(dw>ch*1.10f)dw=ch*1.10f;float s=dw/600.f,dh=330*s,dx=(cw-dw)/2,dy=(ch-dh)/2;
+        ov_frame(dx,dy,dx+dw,dy+dh,s);
+        {float h=74*s,ww=ov_art_h[OV_ART_WORDMARK]>0?h*ov_art_w[OV_ART_WORDMARK]/ov_art_h[OV_ART_WORDMARK]:0,total=h*0.95f+ww;
+         ov_brand(dx+(dw-total)/2,dy+16*s,h);}
+        {float pw=ov_text_w(0,msg,34*s)+80*s;ov_plate(dx+(dw-pw)/2,dy+108*s,dx+(dw+pw)/2,dy+152*s,msg,s);}
+        float bw=170*s,bh=46*s,by=dy+186*s,bx=dx+dw/2;
+        for(int i=0;i<2;i++){float x0=i?bx+14*s:bx-bw-14*s;ov_button(x0,by,x0+bw,by+bh,i?"YES":rs?"LATER":"NO",ov_qsel==i,s);}
+        ov_hints(dx+30*s,dx+dw-30*s,dy+dh-42*s,24*s,"SELECT","BACK","Left/Right and Enter, or Esc.",s);
     }else{
-        float rh=ch*7/100.f;if(rh<22)rh=22;float dw=rh*17;if(dw>cw*0.95f){dw=cw*0.95f;rh=dw/17;}
-        float dh=rh*13.3f,dx=(cw-dw)/2,dy=(ch-dh)/2,in=dh/40+2;
-        ov_rect(dx,dy,dx+dw,dy+dh,0xFF7A00,1);ov_rect(dx+in,dy+in,dx+dw-in,dy+dh-in,0x0E1628,1);
-        ov_text(0,"SETTINGS",ov_fit(0,"SETTINGS",rh*0.8f*1.05f,dw-2*rh/3),dx,dx+dw,dy+rh/4+rh*0.525f,1,0xFFFFFF);
-        for(int i=0;i<SET_ITEMS;i++){int sel=i==ov_sel,dis=set_disabled(i);char buf[128];
-            float y=dy+rh*1.4f+i*rh,x0=dx+rh/3,x1=dx+dw-rh/3,y1=y+rh*0.82f;
-            ov_rect(x0,y,x1,y1,sel?0xFF7A00:dis?0x1C222E:0x343C4E,1);
-            unsigned tc=sel?0x0A0A0E:dis?0x5C6472:0xC8D2E1;
-            float tp=rh*0.56f*1.15f,lw;tp=ov_fit(1,SET_LABEL[i],tp,(x1-x0)*0.45f);lw=ov_text_w(1,SET_LABEL[i],tp);
-            ov_text(1,SET_LABEL[i],tp,x0+rh/3,x1,(y+y1)/2,0,tc);
-            if(set_count(i))snprintf(buf,sizeof buf,"<  %s  >",set_text(i));
-            else if(i==IT_QUIT&&ov_armed)snprintf(buf,sizeof buf,"press again to quit");
-            else if(i==IT_HIRES||set_disabled(i))snprintf(buf,sizeof buf,"%s",set_text(i));
-            else buf[0]=0;
-            {float avail=(x1-rh/3)-(x0+rh/3+lw+rh/2);ov_text(1,buf,ov_fit(1,buf,rh*0.56f*1.15f,avail),x0,x1-rh/3,(y+y1)/2,2,tc);}}
-        {float hy=dy+rh*1.4f+SET_ITEMS*rh+rh*0.35f,hs=rh*0.38f*1.15f;
-        static const char *h1="Up/Down choose, Left/Right change, Enter or A confirms.",*h2="Saved automatically. F1, Esc or B closes.";
-        float hw=dw-2*rh/3,h=ov_fit(1,h1,hs,hw);{float h2s=ov_fit(1,h2,hs,hw);if(h2s<h)h=h2s;}
-        ov_text(1,h1,h,dx+rh/3,dx+dw-rh/3,hy,0,0x96A2B6);ov_text(1,h2,h,dx+rh/3,dx+dw-rh/3,hy+rh*0.48f,0,0x96A2B6);}
+        float dw=cw*0.92f;if(dw>ch*1.25f)dw=ch*1.25f;float s=dw/760.f,dh=600*s;
+        if(dh>ch*0.96f){dh=ch*0.96f;s=dh/600.f;dw=760*s;}
+        float dx=(cw-dw)/2,dy=(ch-dh)/2,x0=dx+30*s,x1=dx+dw-30*s,y=dy+108*s,rh=40*s;
+        ov_frame(dx,dy,dx+dw,dy+dh,s);
+        {float r=ov_brand(dx+18*s,dy+12*s,78*s),pw=ov_text_w(0,"SETTINGS",34*s)+70*s;ov_plate(r+22*s,dy+30*s,r+22*s+pw,dy+72*s,"SETTINGS",s);}
+        for(int i=0;i<IT_CLOSE;i++){char buf[128];snprintf(buf,sizeof buf,"%s",set_text(i));
+            ov_option(x0,y,x1,y+rh-6*s,SET_LABEL[i],buf,i==ov_sel,set_disabled(i),s);y+=rh;}
+        {float bw=250*s,by=y+8*s,bh=40*s;
+         ov_button(x0,by,x0+bw,by+bh,"CLOSE MENU",ov_sel==IT_CLOSE,s);
+         ov_button(x1-bw,by,x1,by+bh,ov_armed?"PRESS AGAIN TO QUIT":"QUIT GAME",ov_sel==IT_QUIT,s);}
+        ov_hints(x0,x1,dy+dh-34*s,24*s,"CHANGE","CLOSE","Arrows or D-pad: choose and change.  Saved automatically.  F1 or Esc closes.",s);
     }
     ov_flush();
+    {   /* RECOMP_OVERLAY_SHOT=<path>: each drawn overlay frame is also saved as <path>-<n>.ppm (for checking its look) */
+        const char *shot=getenv("RECOMP_OVERLAY_SHOT");static int shots;
+        if(shot&&*shot&&shots<20){
+            unsigned char *px=malloc((size_t)cw*ch*3);char path[4096];FILE *fp;
+            snprintf(path,sizeof path,"%s-%d.ppm",shot,++shots);
+            if(px&&(fp=fopen(path,"wb"))){
+                glBindFramebuffer(GL_READ_FRAMEBUFFER,0);glReadBuffer(GL_BACK);   /* what the overlay just drew on */
+                glPixelStorei(GL_PACK_ALIGNMENT,1);glReadPixels(0,0,cw,ch,GL_RGB,GL_UNSIGNED_BYTE,px);
+                fprintf(fp,"P6\n%d %d\n255\n",cw,ch);
+                for(int y=ch-1;y>=0;y--)fwrite(px+(size_t)y*cw*3,1,(size_t)cw*3,fp);
+                fclose(fp);}
+            free(px);}
+    }
     /* hand the backend its state back: everything is re-bound by the next draw */
     glDisable(GL_BLEND);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBindVertexArray(vao);
     program=0;state_valid=0;bound_framebuffer=~0u;viewport_w=viewport_h=0;pack_invalidate_bindings(0);for(int i=0;i<4;i++)bound_samplers[i]=~0u;

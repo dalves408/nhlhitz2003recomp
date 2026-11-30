@@ -66,12 +66,17 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 SetupIconFile=..\resources\nhl_hitz_2003.ico
-; the picture at the top right of every wizard page is the same icon (the sizes are for different screen scalings)
-WizardSmallImageFile=wizard_small_55.bmp,wizard_small_64.bmp,wizard_small_80.bmp,wizard_small_96.bmp,wizard_small_128.bmp
+; The look of the settings app and the overlays (pictures from scripts/make_ui_art.py): dark pages over the
+; menus' blue, the rink and the fire; the puck and HITZ 20-03 on the Welcome and Finished pages; the puck at the
+; top right of every other page (the sizes are for different screen scalings).
+WizardSmallImageFile=..\ui\art\wizard_small_55.png,..\ui\art\wizard_small_64.png,..\ui\art\wizard_small_80.png,..\ui\art\wizard_small_96.png,..\ui\art\wizard_small_128.png
+WizardImageFile=..\ui\art\wizard_image.png
+WizardBackImageFile=..\ui\art\wizard_back.png
+DefaultDialogFontName=Bahnschrift
 OutputBaseFilename=NHLHitz2003-Setup-{#AppVersion}{#OutSuffix}
 Compression=lzma2
 SolidCompression=yes
-WizardStyle=modern
+WizardStyle=modern dark polar hidebevels
 ArchiveExtraction=enhanced/nopassword
 ExtraDiskSpaceRequired={#GameDataBytes}
 
