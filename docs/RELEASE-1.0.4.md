@@ -82,10 +82,10 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `57447ceec789c135229b83c85d56f883560a342f677ad13ea973c541ad5b9849` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `7ce1b4d6cdb1b78599761699f648eab0eac9dc9023892ff4bcd47dc33cc6f3ec` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `62179182c217102d83136805f2bce99ecd9452e061af416cd342fd592b4a8439` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `d73fac7e1c84862d62d05c3f4c93460a4ff3410c4314b46cdc4a6034f472dedc` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `fcd0f29a7a4685ea6466c63729fc9e94c895763320a8891112d4364da0898543` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `55d01a3b18fc1fd95425a912a154b00ba63784972b7b8697bf1707c0bcc187f9` |
+| `NHLHitz2003-1.0.4-Standalone.AppImage` | `40a08403bab84a70d583d5f1b9195bc4be38e86553b3256626341dc36f324800` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `fa083cc9f2b14b6616a3084f1c05f1ec746d00f4b4f6861decf7d9cc1e7828c5` |
 
 Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
