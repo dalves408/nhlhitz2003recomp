@@ -30,6 +30,15 @@ game. On Linux the AppImage's Setup, Settings and F1 menu use the same art and c
   connected pad moves into port 1. `RECOMP_USB_HOTPLUG=0` or a fixed `RECOMP_USB_PADS` restores the old behaviour.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
 
+**SMAA Ultra replaces MSAA** (Windows and Linux): the "Anti-aliasing" choice of Off/2x/4x/8x MSAA in Settings,
+the F1 menu and RecompLauncher is now one **SMAA Ultra** switch, On or Off (Off for new installs). SMAA smooths
+jagged edges after the picture is drawn, at the Render Scale's size and before it is fitted to the window, so it
+works the same at every Render Scale. It uses the SMAA reference
+shader and lookup tables (Jimenez et al., MIT, `native/src/smaa`), built into the player; the game's own render
+targets are only read. A settings file that had MSAA on starts with SMAA on (`settings.ini [display] smaa=0/1`;
+the old `msaa=` value is no longer used). `RECOMP_SMAA=0/1` overrides it; developers can still turn on MSAA with
+`RECOMP_D3D11_MSAA` / `RECOMP_GL_MSAA`.
+
 **VSync on by default** for new installs on both platforms (and in the RecompLauncher settings). A settings file
 that already exists is left alone, so players who turned VSync off keep their choice.
 

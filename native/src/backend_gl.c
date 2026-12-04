@@ -525,6 +525,7 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
     r->uses++;draws++;
 }
 static void textures_flush(void){for(int i=0;i<1024;i++)textures[i].valid=0;}   /* item 26: re-upload, re-look-up pack */
+#include "gl_smaa.inc"
 #include "gl_overlay.inc"
 static void events(void)
 {
@@ -555,14 +556,19 @@ static void flip(void)
     init();events();Target *r=NULL;unsigned captured=0;
     for(int i=0;i<32;i++)if(targets[i].uses&&(!r||targets[i].w*targets[i].h>r->w*r->h))r=&targets[i];
     if(r)resolve(r);
+    GLuint shown=r?smaa_apply(r):0;   /* F1 "SMAA Ultra": the anti-aliased copy, else the image as drawn */
     if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw=w,vh=w*3/4;if(vh>h){vh=h;vw=h*4/3;}if(s_stretch){vw=w;vh=h;}
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,r->fbo);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
         const char *dump=getenv("RECOMP_GL_CAPTURE_PREFIX"),*every=getenv("RECOMP_GL_CAPTURE_EVERY");
         if(!dump)dump=getenv("RECOMP_FB_DUMP");if(!every)every=getenv("RECOMP_FB_WINDOW_DUMP_EVERY");
         if(dump&&every&&atoi(every)>0&&flips%(unsigned)atoi(every)==0){
             glBindFramebuffer(GL_READ_FRAMEBUFFER,r->fbo);SDL_Surface *img=SDL_CreateRGBSurfaceWithFormat(0,r->w*scale,r->h*scale,32,SDL_PIXELFORMAT_ARGB8888);
-            if(img){glReadPixels(0,0,img->w,img->h,GL_BGRA,GL_UNSIGNED_BYTE,img->pixels);char path[4096];snprintf(path,sizeof(path),"%sgl_%06llu.bmp",dump,(unsigned long long)flips);SDL_SaveBMP(img,path);SDL_FreeSurface(img);captured=1;}
+            if(img){glReadPixels(0,0,img->w,img->h,GL_BGRA,GL_UNSIGNED_BYTE,img->pixels);char path[4096];snprintf(path,sizeof(path),"%sgl_%06llu.bmp",dump,(unsigned long long)flips);SDL_SaveBMP(img,path);
+                if(shown!=r->fbo){   /* SMAA on: the anti-aliased copy beside it */
+                    glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glReadPixels(0,0,img->w,img->h,GL_BGRA,GL_UNSIGNED_BYTE,img->pixels);
+                    snprintf(path,sizeof(path),"%sgl_%06llu_smaa.bmp",dump,(unsigned long long)flips);SDL_SaveBMP(img,path);}
+                SDL_FreeSurface(img);captured=1;}
         }
         /* Dev FPS HUD after guest blit, before swap. Captures stay overlay-free.
          * Numbers refresh ~500 ms; gated by RECOMP_GL_FPS_OVERLAY (#ifndef NHL_RELEASE). */

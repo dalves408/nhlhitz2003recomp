@@ -74,9 +74,8 @@ T_RES = ["1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440", "4x  2560x1920
 T_OFFON = ["Off", "On"]
 T_STRETCH = ["Off (4:3)", "On (fills window)"]
 T_FPS = ["30", "60 (original)", "120", "144", "240", "Uncapped"]
-T_AA = ["Off", "2x MSAA", "4x MSAA", "8x MSAA"]
 T_ANISO = ["Off", "2x", "4x", "8x", "16x"]
-V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_AA = [1, 2, 4, 8]; V_ANISO = [1, 2, 4, 8, 16]
+V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_ANISO = [1, 2, 4, 8, 16]
 # label, key, texts, values, default index, available on Linux
 VIDEO = [
     ("Render Scale", "resolution_scale", T_RES, V_RES, 0, True),
@@ -84,7 +83,7 @@ VIDEO = [
     ("Stretch image", "stretch", T_STRETCH, V_OFFON, 0, True),
     ("VSync", "vsync", T_OFFON, V_OFFON, 0, True),
     ("Frame Rate", "frame_rate", T_FPS, V_FPS, 1, True),
-    ("Anti-aliasing", "msaa", T_AA, V_AA, 0, True),
+    ("SMAA Ultra", "smaa", T_OFFON, V_OFFON, 0, True),
     ("Anisotropic filter", "anisotropy", T_ANISO, V_ANISO, 0, True),
 ]
 TEX = [("enabled", "Use hi-res textures (Render Scale 2x or higher)", 0), ("rink", "Rink", 1), ("logos", "Logos", 1),
@@ -211,6 +210,9 @@ class App:
             try: idx = nearest(values, cp.getint("display", key))
             except Exception: idx = d
             if key == "frame_rate" and cp.has_option("display", key) and cp.getint("display", key) >= 360: idx = 5
+            if key == "smaa" and not cp.has_option("display", "smaa"):   # an older file with MSAA on -> SMAA on
+                try: idx = 1 if cp.getint("display", "msaa") > 1 else 0
+                except Exception: idx = d
             c.current(idx)
         for v, (key, label, d) in zip(self.tex, TEX):
             try: v.set(1 if cp.getint("textures", key) else 0)

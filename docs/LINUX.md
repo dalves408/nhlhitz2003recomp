@@ -87,7 +87,7 @@ reported separately from a guest crash. Frame CSV intervals measure renderer
 presentation callbacks rather than physical display scanout; exclude startup,
 shader compilation and menu windows from gameplay performance claims. Set
 `RECOMP_PRESENT_HZ=0` for an uncapped diagnostic run; normal Linux presentation
-defaults to 60 Hz at native scale with no MSAA.
+defaults to 60 Hz at native scale with SMAA off.
 
 For faster initial crash checks, developers can configure
 `-DHITZ_GUEST_OPT_LEVEL=0`; those runs are not performance evidence. `play.sh`

@@ -58,8 +58,6 @@ static const int V_OFFON[] = { 0, 1 };
 static const char *const T_STRETCH[] = { "Off (4:3)", "On (fills window)" };
 static const char *const T_FPS[] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
 static const int V_FPS[] = { 30, 60, 120, 144, 240, 0 };
-static const char *const T_AA[] = { "Off", "2x MSAA", "4x MSAA", "8x MSAA" };
-static const int V_AA[] = { 1, 2, 4, 8 };
 static const char *const T_ANISO[] = { "Off", "2x", "4x", "8x", "16x" };
 static const int V_ANISO[] = { 1, 2, 4, 8, 16 };
 
@@ -70,7 +68,7 @@ static const VideoOpt VIDEO[NVIDEO] = {
     { "Stretch image",      "stretch",          2, T_STRETCH, V_OFFON,  0 },
     { "VSync",              "vsync",            2, T_OFFON,   V_OFFON,  1 },
     { "Frame Rate",         "frame_rate",       6, T_FPS,     V_FPS,    1 },
-    { "Anti-aliasing",      "msaa",             4, T_AA,      V_AA,     0 },
+    { "SMAA Ultra",         "smaa",             2, T_OFFON,   V_OFFON,  0 },
     { "Anisotropic filter", "anisotropy",       5, T_ANISO,   V_ANISO,  0 },
 };
 
@@ -185,6 +183,8 @@ static void load_video(void)
     for (i = 0; i < NVIDEO; i++) {
         int v = (int)GetPrivateProfileIntA("display", VIDEO[i].key, -1000, path);
         int pick = VIDEO[i].def;
+        if (v == -1000 && !strcmp(VIDEO[i].key, "smaa"))   /* an older file with MSAA on: SMAA on */
+            v = (int)GetPrivateProfileIntA("display", "msaa", 1, path) > 1;
         if (v != -1000) {                              /* the choice with the nearest stored number */
             int best = 1 << 30;
             for (j = 0; j < VIDEO[i].count; j++) {
@@ -335,7 +335,8 @@ static void draw_video(HDC dc, const RECT *a)
     draw_note(dc, a->left + px(8), y + px(8), a->right - px(8), a->bottom,
               "Render Scale multiplies the size the game is drawn at: 1x is the Xbox's native 640x480. Fullscreen uses a "
               "borderless full-screen window; Stretch image fills it instead of keeping the 4:3 shape. Frame Rate can go above "
-              "the original 60 frames a second; the game's speed stays the same.", HZ_DIM);
+              "the original 60 frames a second; the game's speed stays the same. SMAA Ultra smooths jagged edges once the "
+              "picture is drawn.", HZ_DIM);
 }
 
 static void draw_controls(HDC dc, const RECT *a)

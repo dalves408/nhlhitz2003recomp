@@ -233,8 +233,9 @@ static DWORD s_unblock_t;
 static RECT s_set_row[10];
 static int s_ztex_flush;          /* zeta_as_texture: drop its cached copies */
 static void rt_reset_all(void);
-static int s_msaa = 1;            /* F1 anti-aliasing: 1 (off), 2, 4, 8 samples */
-static int s_msaa_applied = 1;
+static int s_msaa = 1;            /* developers only (RECOMP_D3D11_MSAA): 1 (off), 2, 4, 8 samples; */
+static int s_msaa_applied = 1;    /*   players get SMAA Ultra (smaa_d3d11.inc) from F1/config.exe */
+static int s_smaa;                /* F1 "SMAA Ultra" On/Off (settings.ini [display] smaa) */
 static int s_stretch;             /* F1 "Stretch image": fill the window instead of the 4:3 shape */
 static int s_fpsi;                /* F1 "Frame Rate": index into SET_FPS_HZ */
 static int s_present_override = -1;
@@ -319,10 +320,12 @@ static void settings_load(void)
     s_scale = clampi(cfg_get("resolution_scale", 1), 1, 5);
     if (e && *e) s_scale = clampi(atoi(e), 1, 5);
     s_scale_applied = s_scale;
-    a = cfg_get("msaa", 1);
-    if (getenv("RECOMP_D3D11_MSAA")) a = atoi(getenv("RECOMP_D3D11_MSAA"));
+    a = getenv("RECOMP_D3D11_MSAA") ? atoi(getenv("RECOMP_D3D11_MSAA")) : 1;   /* the old msaa= setting is not read */
     s_msaa = a >= 8 ? 8 : a >= 4 ? 4 : a >= 2 ? 2 : 1;
     s_msaa_applied = s_msaa;
+    /* SMAA Ultra: smaa=0/1; an older settings file with MSAA on (msaa=2..8) starts with it on */
+    s_smaa = cfg_get("smaa", cfg_get("msaa", 1) > 1) != 0;
+    if (getenv("RECOMP_SMAA")) s_smaa = atoi(getenv("RECOMP_SMAA")) != 0;
     s_stretch = cfg_get("stretch", 0) != 0;
     {   /* the game's frame rate is the rate of the display it is told it has; saved as that number of hertz */
         const char *present = getenv("RECOMP_PRESENT_HZ");
@@ -356,7 +359,7 @@ static void settings_load(void)
 }
 
 static const char *const SET_LABEL[SET_ITEMS] = {
-    "Render Scale", "Fullscreen", "Stretch image", "VSync", "Frame Rate", "Anti-aliasing", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
+    "Render Scale", "Fullscreen", "Stretch image", "VSync", "Frame Rate", "SMAA Ultra", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
 static const char *const SET_RES[5] = {
     "1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440",
     "4x  2560x1920", "5x  3200x2400" };
@@ -364,7 +367,6 @@ static const char *const SET_OFFON[2] = { "Off", "On" };
 static const char *const SET_ANISO[5] = { "Off", "2x", "4x", "8x", "16x" };
 static const char *const SET_STRETCH[2] = { "Off (4:3)", "On (fills window)" };
 static const char *const SET_FPS[6] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
-static const char *const SET_AA[4] = { "Off", "2x MSAA", "4x MSAA", "8x MSAA" };
 
 /* Hi-res textures cannot be used without a pack, or at Render Scale 1x (native): that row is dark and skipped */
 static int set_disabled(int i)
@@ -377,8 +379,7 @@ static int set_count(int i)
     switch (i) {
     case IT_RES: case IT_ANISO: return 5;
     case IT_FPS: return 6;
-    case IT_AA: return 4;
-    case IT_FS: case IT_STRETCH: case IT_VSYNC: return 2;
+    case IT_AA: case IT_FS: case IT_STRETCH: case IT_VSYNC: return 2;
     case IT_HIRES: return set_disabled(IT_HIRES) ? 0 : 2;
     }
     return 0;
@@ -393,7 +394,7 @@ static int set_get(int i)
     case IT_VSYNC: return g.vsync ? 1 : 0;
     case IT_HIRES: return s_hires ? 1 : 0;
     case IT_FPS: return s_fpsi;
-    case IT_AA: return s_msaa >= 8 ? 3 : s_msaa >= 4 ? 2 : s_msaa >= 2 ? 1 : 0;
+    case IT_AA: return s_smaa ? 1 : 0;
     case IT_ANISO: return s_aniso >= 16 ? 4 : s_aniso >= 8 ? 3 : s_aniso >= 4 ? 2 : s_aniso >= 2 ? 1 : 0;
     }
     return 0;
@@ -406,9 +407,8 @@ static const char *set_text(int i)
     case IT_RES: return SET_RES[v];
     case IT_STRETCH: return SET_STRETCH[v];
     case IT_FPS: return SET_FPS[v];
-    case IT_AA: return SET_AA[v];
     case IT_ANISO: return SET_ANISO[v];
-    case IT_FS: case IT_VSYNC: return SET_OFFON[v];
+    case IT_FS: case IT_VSYNC: case IT_AA: return SET_OFFON[v];
     case IT_HIRES: return !pack_installed() ? "Not installed" : s_scale < 2 ? "Needs 2x or higher" : SET_OFFON[v];
     }
     return "";
@@ -422,12 +422,12 @@ static void video_log_state(const char *event)
     SYSTEMTIME now;
     GetLocalTime(&now);
     fprintf(stderr, "[VIDEO] %02u:%02u:%02u.%03u tick_ms=%llu frames=%llu event=%s "
-            "scale=%dx applied_scale=%dx msaa=%dx effective_msaa=%dx applied_msaa=%dx "
+            "scale=%dx applied_scale=%dx smaa=%d msaa=%dx effective_msaa=%dx applied_msaa=%dx "
             "aniso=%dx fullscreen=%d stretch=%d vsync=%d cap_hz=%u present_override=%d "
             "hires_enabled=%d pack_installed=%d hires_active=%d categories=%d,%d,%d,%d,%d\n",
             now.wHour, now.wMinute, now.wSecond, now.wMilliseconds,
             (unsigned long long)GetTickCount64(), (unsigned long long)g.flips, event,
-            s_scale, s_scale_applied, s_msaa, msaa_effective(), s_msaa_applied,
+            s_scale, s_scale_applied, s_smaa, s_msaa, msaa_effective(), s_msaa_applied,
             s_aniso, s_fs, s_stretch, g.vsync, SET_FPS_HZ[s_fpsi], s_present_override,
             s_hires, pack_installed(), s_hires && s_scale >= 2 && pack_installed(),
             s_cat_on[0], s_cat_on[1], s_cat_on[2], s_cat_on[3], s_cat_on[4]);
@@ -449,7 +449,7 @@ static void set_put(int i, int v)
         break;
     case IT_VSYNC: g.vsync = v; cfg_put("vsync", v); break;
     case IT_FPS: s_fpsi = v; s_present_override = -1; cfg_put("frame_rate", (int)SET_FPS_HZ[v]); xbox_set_vblank_hz(SET_FPS_HZ[v] ? SET_FPS_HZ[v] : 60); break;
-    case IT_AA: s_msaa = v ? 1 << v : 1; cfg_put("msaa", s_msaa); break;       /* applied by the next draw */
+    case IT_AA: s_smaa = v; cfg_put("smaa", v); break;                         /* applied by the next present */
     case IT_ANISO: s_aniso = v ? 1 << v : 1; cfg_put("anisotropy", s_aniso); break;
     case IT_HIRES: s_hires = v; cfg_put_s("textures", "enabled", v); s_tex_flush = 1; break;   /* cached textures are re-made */
     }
@@ -4148,6 +4148,8 @@ static int aspect_init(void)
     return !s_asp_fail;
 }
 
+#include "smaa_d3d11.inc"
+
 /* Draw r's image 4:3 into the window-sized back buffer and present. 0: not presented. */
 static int present_aspect(RenderTarget *r)
 {
@@ -4156,7 +4158,7 @@ static int present_aspect(RenderTarget *r)
     uint32_t cw, ch, vw, vh;
     D3D11_VIEWPORT vp;
     const float black[4] = { 0.0f, 0.0f, 0.0f, 1.0f };
-    ID3D11ShaderResourceView *nos = NULL;
+    ID3D11ShaderResourceView *nos = NULL, *src;
     HRESULT hr;
 
     if (!g.swap && !ensure_swap(r->w, r->h)) return 0;   /* first frame: window sized to the image */
@@ -4180,6 +4182,33 @@ static int present_aspect(RenderTarget *r)
         { s_asp_rtv = NULL; return 0; }
     if (!r->srv && FAILED(ID3D11Device_CreateShaderResourceView(g.dev, (ID3D11Resource *)r->tex, NULL, &r->srv)))
         { r->srv = NULL; return 0; }
+    src = NULL;
+    if (s_smaa) {                                         /* at the size the image was drawn */
+        D3D11_TEXTURE2D_DESC td;
+        ID3D11Texture2D_GetDesc(r->tex, &td);
+        src = smaa_apply(r->srv, td.Width, td.Height);
+#ifndef HITZ_PLAYER_BUILD
+        {   /* RECOMP_SMAA_SHOT=<path prefix>: every 5 s (up to 12) from RECOMP_SMAA_SHOT_FROM seconds after
+             * the first SMAA frame, the image before and after SMAA (bmp) */
+            const char *shot = getenv("RECOMP_SMAA_SHOT"), *from = getenv("RECOMP_SMAA_SHOT_FROM");
+            static unsigned n;
+            static ULONGLONG t0, next;
+            ULONGLONG now = GetTickCount64();
+            if (!t0) { t0 = now; next = now + (from ? (ULONGLONG)atoi(from) * 1000u : 5000u); }
+            if (shot && *shot && src && n < 12 && now >= next) {
+                next = now + 5000;
+                char stem[540];
+                const char *keep = g.dump_prefix;
+                g.dump_prefix = "";
+                snprintf(stem, sizeof stem, "%s_%02u_raw", shot, n); dump_tex(r->tex, stem, 0);
+                snprintf(stem, sizeof stem, "%s_%02u_smaa", shot, n); dump_tex(s_smaa_tex[2], stem, 0);
+                g.dump_prefix = keep;
+                n++;
+            }
+        }
+#endif
+    }
+    if (!src) src = r->srv;                               /* SMAA off (or it failed): the image as drawn */
     vh = ch; vw = (ch * 4u + 1u) / 3u;                    /* largest 4:3 rectangle that fits */
     if (vw > cw) { vw = cw; vh = (cw * 3u + 2u) / 4u; }
     if (s_stretch) { vw = cw; vh = ch; }                  /* F1 "Stretch image": fill the window */
@@ -4208,7 +4237,7 @@ static int present_aspect(RenderTarget *r)
         bind_pscb(g.ctx, 0, 1, &s_asp_cb);
     }
     bind_ps(g.ctx, s_asp_ps, NULL, 0);
-    bind_pssrv(g.ctx, 0, 1, &r->srv);
+    bind_pssrv(g.ctx, 0, 1, &src);
     bind_samplers(g.ctx, 0, 1, &s_asp_smp);
     batch_draw_immediate(g.ctx, 3, 0);
     bind_pssrv(g.ctx, 0, 1, &nos);
@@ -4387,7 +4416,7 @@ static void be_flip(void)
         }
     }
 #endif
-    if (best && (aspect_on() || s_scale > 1 || s_stretch || msaa_effective() > 1) && !s_asp_fail) {
+    if (best && (aspect_on() || s_scale > 1 || s_stretch || msaa_effective() > 1 || s_smaa) && !s_asp_fail) {
         s_asp_busy = 1;
         if (g.dump_prefix && g.dump_every && (g.flips % g.dump_every) == 0)
             dump_tex(best->tex, NULL, 0);                 /* the game image, as without the switch */

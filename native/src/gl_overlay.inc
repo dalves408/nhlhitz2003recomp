@@ -12,12 +12,11 @@ extern volatile int nhl_input_block;
 extern void xbox_set_vblank_hz(unsigned hz);
 enum{IT_RES,IT_FS,IT_STRETCH,IT_VSYNC,IT_FPS,IT_AA,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
 static const unsigned SET_FPS_HZ[6]={30,60,120,144,240,0};
-static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Stretch image","VSync","Frame Rate","Anti-aliasing","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
+static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Stretch image","VSync","Frame Rate","SMAA Ultra","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
 static const char *const SET_RES[5]={"1x  640x480 (Native)","2x  1280x960","3x  1920x1440","4x  2560x1920","5x  3200x2400"};
 static const char *const SET_OFFON[2]={"Off","On"};
 static const char *const SET_ANISO[5]={"Off","2x","4x","8x","16x"};
 static const char *const SET_STRETCH[2]={"Off (4:3)","On (fills window)"};
-static const char *const SET_AA[4]={"Off","2x MSAA","4x MSAA","8x MSAA"};
 static const char *const SET_FPS[6]={"30","60 (original)","120","144","240","Uncapped"};
 static int ov_mode;            /* 0 none, 1 quit prompt, 2 settings, 3 restart prompt (item 25) */
 static char ov_cwd[4096];
@@ -75,7 +74,9 @@ static void ov_settings_load(void)
     }
     env_default("RECOMP_GL_VSYNC",cfg_get("vsync",1)!=0);   /* on unless the player turned it off */
     env_default("RECOMP_ANISOTROPY",cfg_get("anisotropy",1));
-    env_default("RECOMP_GL_MSAA",cfg_get("msaa",1));
+    /* SMAA Ultra: smaa=0/1; an older settings file with MSAA on (msaa=2..8) starts with it on.
+     * The old msaa= setting is not used any more (RECOMP_GL_MSAA still sets MSAA for developers). */
+    env_default("RECOMP_SMAA",cfg_get("smaa",cfg_get("msaa",1)>1)!=0);
     {int hz=cfg_get("frame_rate",60);s_fpsi=fps_index(hz);
      if(!present_env){env_default("RECOMP_PRESENT_HZ",(int)SET_FPS_HZ[s_fpsi]);
         if(SET_FPS_HZ[s_fpsi]&&SET_FPS_HZ[s_fpsi]!=60)xbox_set_vblank_hz(SET_FPS_HZ[s_fpsi]);}}
@@ -90,6 +91,7 @@ static int msaa_clamp(int want)
 static void ov_settings_after_init(void)
 {
     {const char *m=getenv("RECOMP_GL_MSAA");msaa=msaa_want=msaa_clamp(m?atoi(m):1);if(msaa>1)fprintf(stderr,"[GL-MSAA] %dx\n",msaa);}
+    {const char *s=getenv("RECOMP_SMAA");smaa_on=s&&atoi(s)!=0;if(smaa_on)fprintf(stderr,"[GL-SMAA] on\n");}
     const char *v=getenv("RECOMP_GL_VSYNC");s_vsync=v&&atoi(v)!=0;
     s_fpsi=fps_index((int)present_hz);s_scale_cfg=(int)scale;
     {const char *s=getenv("RECOMP_RENDER_SCALE");if(s&&atoi(s)>=1&&atoi(s)<=5)s_scale_cfg=atoi(s);}
@@ -108,12 +110,12 @@ static int set_disabled(int i){return i==IT_HIRES&&(s_scale_cfg<2||!hitz_gl_pack
 static int set_count(int i)
 {
     switch(i){case IT_RES:case IT_ANISO:return 5;case IT_FPS:return 6;
-    case IT_AA:return 4;case IT_FS:case IT_STRETCH:case IT_VSYNC:case IT_HIRES:return 2;}return 0;
+    case IT_AA:case IT_FS:case IT_STRETCH:case IT_VSYNC:case IT_HIRES:return 2;}return 0;
 }
 static int set_get(int i)
 {
     switch(i){case IT_RES:return s_scale_cfg-1;case IT_FS:return (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN_DESKTOP)?1:0;
-    case IT_STRETCH:return s_stretch;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return msaa_want>=8?3:msaa_want>=4?2:msaa_want>=2?1:0;case IT_HIRES:return s_hires;}
+    case IT_STRETCH:return s_stretch;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return smaa_on;case IT_HIRES:return s_hires;}
     return 0;
 }
 static const char *set_text(int i)
@@ -122,7 +124,7 @@ static const char *set_text(int i)
     switch(i){
     case IT_RES:return SET_RES[v];
     case IT_STRETCH:return SET_STRETCH[v];case IT_FPS:return SET_FPS[v];case IT_ANISO:return SET_ANISO[v];
-    case IT_FS:case IT_VSYNC:return SET_OFFON[v];case IT_AA:return SET_AA[v];
+    case IT_FS:case IT_VSYNC:case IT_AA:return SET_OFFON[v];
     case IT_HIRES:{   /* JOJO item 24: plain On/Off when it matches this session's pack state */
         if(s_scale_cfg<2)return "Off (Needs 2x+)";   /* item 27: everything applies live */
         if(!hitz_gl_pack_available(5))return "Off (no pack)";
@@ -141,7 +143,7 @@ static void set_put(int i,int v)
     case IT_ANISO:{float a=v?(float)(1<<v):1.0f,mx=1;
         if(epoxy_gl_version()>=46||epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic"))glGetFloatv(GL_MAX_TEXTURE_MAX_ANISOTROPY_EXT,&mx);
         anisotropy=a>mx?mx:a;aniso_dirty=1;cfg_put("anisotropy",v?1<<v:1);break;}
-    case IT_AA:{int n=v?1<<v:1;cfg_put("msaa",n);msaa_want=msaa_clamp(n);break;}   /* applied after this frame */
+    case IT_AA:smaa_on=v;cfg_put("smaa",v);break;   /* applied from the next frame */
     case IT_HIRES:s_hires=v;cfg_put_s("textures","enabled",v);if(hitz_gl_pack_available(5)){hitz_gl_pack_set_live(v);textures_flush();}break;   /* item 26: live, as on Windows */
     }
 }
@@ -487,7 +489,7 @@ static void ov_blit_frame(Target *r,int w,int h)
 {
     int vw=w,vh=w*3/4;if(vh>h){vh=h;vw=h*4/3;}if(s_stretch){vw=w;vh=h;}
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,r->fbo);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,smaa_shown(r));glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
 }
 /* Dev-only on-screen FPS HUD. All fields (FPS, CPU, GPU, draws) refresh
  * together every ~500 ms (2 Hz averaged) — not every frame.

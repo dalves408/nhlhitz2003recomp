@@ -61,6 +61,8 @@ contiguous-memory window (all zeros), so motors never started; it now falls back
 
 **MSAA**: the GL backend had no anti-aliasing (the menu said "not available"). Every render target now
 has multisampled colour+depth resolved on texture use/blit/flip, off/2x/4x/8x, applied live.
+Later replaced in the menus by **SMAA Ultra** (On/Off, `gl_smaa.inc`, settings.ini `smaa`); MSAA is left
+for developers through `RECOMP_GL_MSAA`.
 
 **Keyboard**: Controls key mapper (keymap.ini, same format as Windows config.exe) read on Linux.
 
