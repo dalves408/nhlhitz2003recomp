@@ -1,5 +1,7 @@
 # NHL Hitz 2003 — Static Recompilation for Windows and Linux
 
+[![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/3PEbG27wYU)
+
 A native port of the original Xbox **NHL Hitz 2003 (USA)**. The game's x86 executable (`default.xbe`) is
 statically recompiled to C. Windows uses D3D11, XAudio2 and XInput. Linux uses OpenGL and SDL2.
 
