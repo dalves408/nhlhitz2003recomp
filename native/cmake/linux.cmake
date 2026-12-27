@@ -194,7 +194,7 @@ if(RECOMP_GEN_SOURCES)
     set_source_files_properties(${RECOMP_GEN_SOURCES} PROPERTIES COMPILE_OPTIONS "-O${HITZ_GUEST_OPT_LEVEL};-g1")
 endif()
 add_executable(${PROJECT_NAME} src/main_linux.c src/backend_gl.c src/mmio_linux.c src/filesystem_linux.c
-    src/recomp_manual.c src/lockstep.c src/netplay.c src/hitz_nis.c ${RECOMP_GEN_SOURCES})
+    src/recomp_manual.c src/lockstep.c src/netplay.c src/online_menu.c src/hitz_nis.c ${RECOMP_GEN_SOURCES})
 include(cmake/core_math.cmake)
 hitz_use_exact_math(${PROJECT_NAME} src/recomp_manual.c src/hitz_nis.c ${RECOMP_GEN_SOURCES})
 include(cmake/nhl_hooks.cmake)

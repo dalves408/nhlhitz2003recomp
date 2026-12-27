@@ -25,6 +25,7 @@
 #include <windows.h>
 #include "nhl_data_dir.h"   /* overrides/: the portable data folder */
 #include "../ui/hitz_ui.h"  /* the Esc and F1 overlays' look, shared with config.exe */
+#include "online_menu.h"           /* the F1 menu's ONLINE tab */
 #include <tlhelp32.h>
 #include <dbghelp.h>      /* types only (RECOMP_FLIPTIME_PROF); dbghelp.dll is loaded at run time */
 #include <d3d11.h>
@@ -358,6 +359,7 @@ static void settings_load(void)
         pack_init();
     }
     video_log_state("startup");
+    om_init(cfg_path, NULL);                 /* [online]; NULL: online_menu.c restarts the game itself */
 }
 
 static const char *const SET_LABEL[SET_ITEMS] = {
@@ -462,6 +464,7 @@ static void set_put(int i, int v)
 }
 
 static void quit_close(void);
+static int net_key(WPARAM w, LPARAM l, int down);
 
 /* ---- the overlays' look: ui/hitz_ui.c, the same as config.exe -------------------------------------- */
 /* The surface both overlays draw on: a 32-bit picture the size of the game window, dimmed, that the
@@ -498,6 +501,31 @@ static int ov_begin(OvSurf *s)
     return 1;
 }
 
+/* Developers: RECOMP_OVERLAY_SHOT=<path> saves each overlay picture as <path>-<n>.bmp (for checking its look). */
+static void ov_shot(const uint32_t *px, int w, int h)
+{
+#ifndef NHL_RELEASE
+    const char *shot = getenv("RECOMP_OVERLAY_SHOT");
+    static int n;
+    char path[MAX_PATH];
+    FILE *fp;
+    BITMAPFILEHEADER fh;
+    BITMAPINFOHEADER ih;
+    if (!shot || !*shot) return;
+    snprintf(path, sizeof path, "%s-%d.bmp", shot, ++n);
+    if (!(fp = fopen(path, "wb"))) return;
+    memset(&fh, 0, sizeof fh); memset(&ih, 0, sizeof ih);
+    ih.biSize = sizeof ih; ih.biWidth = w; ih.biHeight = -h; ih.biPlanes = 1; ih.biBitCount = 32;
+    fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof ih;
+    fh.bfSize = fh.bfOffBits + (DWORD)w * h * 4;
+    fwrite(&fh, sizeof fh, 1, fp); fwrite(&ih, sizeof ih, 1, fp);
+    fwrite(px, 4, (size_t)w * h, fp);
+    fclose(fp);
+#else
+    (void)px; (void)w; (void)h;
+#endif
+}
+
 static void ov_end(OvSurf *s, const RECT *dialog)
 {
     BLENDFUNCTION bf;
@@ -508,28 +536,7 @@ static void ov_end(OvSurf *s, const RECT *dialog)
     for (y = dialog->top < 0 ? 0 : dialog->top; y < dialog->bottom && y < s->ch; y++)   /* the dialog is opaque */
         for (x = dialog->left < 0 ? 0 : dialog->left; x < dialog->right && x < s->cw; x++)
             s->px[(size_t)y * s->cw + x] |= 0xFF000000u;
-#ifdef XRDBG
-    {   /* debug builds: RECOMP_OVERLAY_SHOT=<path> saves each overlay frame as <path>-<n>.bmp (for checking its look) */
-        const char *shot = getenv("RECOMP_OVERLAY_SHOT");
-        static int n;
-        if (shot && *shot) {
-            char path[MAX_PATH];
-            FILE *fp;
-            snprintf(path, sizeof path, "%s-%d.bmp", shot, ++n);
-            if ((fp = fopen(path, "wb")) != NULL) {
-                BITMAPFILEHEADER fh;
-                BITMAPINFOHEADER ih;
-                memset(&fh, 0, sizeof fh); memset(&ih, 0, sizeof ih);
-                ih.biSize = sizeof ih; ih.biWidth = s->cw; ih.biHeight = -s->ch; ih.biPlanes = 1; ih.biBitCount = 32;
-                fh.bfType = 0x4D42; fh.bfOffBits = sizeof fh + sizeof ih;
-                fh.bfSize = fh.bfOffBits + (DWORD)s->cw * s->ch * 4;
-                fwrite(&fh, sizeof fh, 1, fp); fwrite(&ih, sizeof ih, 1, fp);
-                fwrite(s->px, 4, (size_t)s->cw * s->ch, fp);
-                fclose(fp);
-            }
-        }
-    }
-#endif
+    ov_shot(s->px, s->cw, s->ch);
     bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.SourceConstantAlpha = 255; bf.AlphaFormat = AC_SRC_ALPHA;
     sz.cx = s->cw; sz.cy = s->ch;
     UpdateLayeredWindow(s_q_hwnd, s->sdc, &s->o, &sz, s->mdc, &p0, 0, &bf, ULW_ALPHA);
@@ -569,16 +576,78 @@ static void ov_hints(HDC dc, const HzFonts *f, const RECT *bar, const char *a, c
     int x = bar->left, h = bar->bottom - bar->top;
     RECT kr;
     x += hz_pad_hint(dc, f, x, bar->top, h, 'A', a) + hz_px(f, 22);
-    x += hz_pad_hint(dc, f, x, bar->top, h, 'B', b) + hz_px(f, 22);
+    if (b) x += hz_pad_hint(dc, f, x, bar->top, h, 'B', b) + hz_px(f, 22);
     SetRect(&kr, x, bar->top, bar->right, bar->bottom);
     hz_text(dc, f->fine, HZ_TEXT, &kr, keys, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
+
+/* ---- the online screens (online_menu.c, online_draw.inc), drawn with hitz_ui.c's parts ------------------ */
+typedef struct { HDC dc; const HzFonts *f; float s; int ox, oy; } Od;
+static int od_x(const Od *o, float v) { return o->ox + (int)(v * o->s + 0.5f); }
+static int od_y(const Od *o, float v) { return o->oy + (int)(v * o->s + 0.5f); }
+static RECT od_r(const Od *o, float x0, float y0, float x1, float y1)
+{
+    RECT r;
+    SetRect(&r, od_x(o, x0), od_y(o, y0), od_x(o, x1), od_y(o, y1));
+    return r;
+}
+static COLORREF od_c(unsigned rgb) { return RGB((rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255); }
+static void od_rect(Od *o, float x0, float y0, float x1, float y1, unsigned rgb)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    HBRUSH b = CreateSolidBrush(od_c(rgb));
+    FillRect(o->dc, &r, b);
+    DeleteObject(b);
+}
+static void od_edge(Od *o, float x0, float y0, float x1, float y1, unsigned rgb)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    HBRUSH b = CreateSolidBrush(od_c(rgb));
+    FrameRect(o->dc, &r, b);
+    DeleteObject(b);
+}
+static void od_text(Od *o, int font, const char *t, float x0, float y0, float x1, float y1, int align, unsigned rgb)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    hz_text(o->dc, font == 0 ? o->f->fine : font == 1 ? o->f->body : o->f->head, od_c(rgb), &r, t,
+            (align == 0 ? DT_LEFT : align == 1 ? DT_CENTER : DT_RIGHT) | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+}
+static void od_option(Od *o, float x0, float y0, float x1, float y1, const char *label, const char *value, int sel, int dis)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    hz_option_row(o->dc, o->f, &r, label, value, sel, 0, dis, NULL, NULL);
+}
+static void od_button(Od *o, float x0, float y0, float x1, float y1, const char *t, int sel)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    hz_button(o->dc, o->f, &r, t, sel, 0);
+}
+static void od_plate(Od *o, float x0, float y0, float x1, float y1, const char *t)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    hz_plate(o->dc, o->f, &r, t);
+}
+static void od_frame(Od *o, float w, float h)
+{
+    RECT r = od_r(o, 0, 0, w, h);
+    ov_frame(o->dc, o->f, &r);
+}
+static void od_hints(Od *o, float x0, float y0, float x1, float y1, const char *a, const char *b, const char *keys)
+{
+    RECT r = od_r(o, x0, y0, x1, y1);
+    ov_hints(o->dc, o->f, &r, a, b, keys);
+}
+#include "online_draw.inc"
+
+static int s_page;                         /* the F1 menu: 0 SETTINGS, 1 ONLINE */
+static int s_tab_focus;                    /* the cursor is on the two tabs */
 
 static void set_draw(void)
 {
     OvSurf s;
     HzFonts f;
-    RECT d, plate, row, bar;
+    RECT d, row, bar;
+    Od o;
     int dw, dh, dx, dy, i, rh, x0, x1, y, right;
     float sc;
     if (!ov_begin(&s)) return;
@@ -593,16 +662,24 @@ static void set_draw(void)
     ov_frame(s.mdc, &f, &d);
 
     right = ov_brand(s.mdc, &f, dx + hz_px(&f, 18), dy + hz_px(&f, 12), hz_px(&f, 78));
-    SetRect(&plate, right + hz_px(&f, 22), dy + hz_px(&f, 30),
-            right + hz_px(&f, 22) + hz_text_width(s.mdc, f.title, "SETTINGS") + hz_px(&f, 70), dy + hz_px(&f, 72));
-    hz_plate(s.mdc, &f, &plate, "SETTINGS");
+    o.dc = s.mdc; o.f = &f; o.s = sc; o.ox = dx; o.oy = dy;
+    (void)right;
+    od_tabs(&o, 354, s_page, s_page ? om_sel() < 0 : s_tab_focus);
+    if (s_page) {
+        OmPage p;
+        om_fill(&p);
+        od_online(&o, &p);
+        hz_fonts_free(&f);
+        ov_end(&s, &d);
+        return;
+    }
 
     rh = hz_px(&f, 40);
     x0 = dx + hz_px(&f, 30); x1 = dx + dw - hz_px(&f, 30);
     y = dy + hz_px(&f, 108);
     for (i = 0; i < IT_CLOSE; i++) {
         char value[96];
-        int sel = (i == s_set_sel);
+        int sel = (i == s_set_sel && !s_tab_focus);
         SetRect(&row, x0, y, x1, y + rh - hz_px(&f, 6));
         snprintf(value, sizeof value, "%s", set_text(i));
         hz_option_row(s.mdc, &f, &row, SET_LABEL[i], value, sel, 0, set_disabled(i), NULL, NULL);
@@ -613,11 +690,11 @@ static void set_draw(void)
         int bw = hz_px(&f, 250), by = y + hz_px(&f, 8), bh = hz_px(&f, 40);
         SetRect(&s_set_row[IT_CLOSE], x0, by, x0 + bw, by + bh);
         SetRect(&s_set_row[IT_QUIT], x1 - bw, by, x1, by + bh);
-        hz_button(s.mdc, &f, &s_set_row[IT_CLOSE], "CLOSE MENU", s_set_sel == IT_CLOSE, 0);
-        hz_button(s.mdc, &f, &s_set_row[IT_QUIT], s_set_armed ? "PRESS AGAIN TO QUIT" : "QUIT GAME", s_set_sel == IT_QUIT, 0);
+        hz_button(s.mdc, &f, &s_set_row[IT_CLOSE], "CLOSE MENU", s_set_sel == IT_CLOSE && !s_tab_focus, 0);
+        hz_button(s.mdc, &f, &s_set_row[IT_QUIT], s_set_armed ? "PRESS AGAIN TO QUIT" : "QUIT GAME", s_set_sel == IT_QUIT && !s_tab_focus, 0);
     }
     SetRect(&bar, x0, dy + dh - hz_px(&f, 46), x1, dy + dh - hz_px(&f, 22));
-    ov_hints(s.mdc, &f, &bar, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Saved automatically.  F1 or Esc closes.");
+    ov_hints(s.mdc, &f, &bar, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Tab, or LB / RB: Online.  F1 or Esc closes.");
     hz_fonts_free(&f);
     ov_end(&s, &d);
 }
@@ -641,12 +718,70 @@ static void set_change(int i, int dir)
     set_draw();
 }
 
+static void set_page(int page)
+{
+    s_page = page; s_tab_focus = 0; s_set_armed = 0;
+    if (page) om_open();
+}
+
+/* ---- the ONLINE page's keys: arrows, Enter, Backspace, Del, typing and Ctrl+V -------------------------- */
+static int s_from_pad;                     /* the key being handled is a button on controller 1 */
+static void online_key(WPARAM w, int repeat)
+{
+    int r = OM_STAY, ctrl = !s_from_pad && GetKeyState(VK_CONTROL) < 0;
+    if (om_sel() < 0) {                                      /* on the tabs */
+        if (w == VK_LEFT || w == VK_RIGHT) { set_page(0); s_tab_focus = 1; set_draw(); }
+        else if (w == VK_DOWN || w == VK_RETURN || w == VK_SPACE) { om_set_sel(0); set_draw(); }
+        return;
+    }
+    if (ctrl) {
+        if (w == 'V' && !repeat && OpenClipboard(g.hwnd)) {
+            HANDLE h = GetClipboardData(CF_TEXT);
+            const char *t = h ? (const char *)GlobalLock(h) : NULL;
+            if (t) { char b[256]; snprintf(b, sizeof b, "%s", t); GlobalUnlock(h); om_paste(b); }
+            CloseClipboard();
+            set_draw();
+        }
+        if (w == 'V') return;
+    }
+    switch (w) {
+    case VK_UP:     r = om_action(OM_UP); break;
+    case VK_DOWN:   r = om_action(OM_DOWN); break;
+    case VK_LEFT:   r = om_action(OM_LEFT); break;
+    case VK_RIGHT:  r = om_action(OM_RIGHT); break;
+    case VK_RETURN: if (repeat) return; r = om_action(s_from_pad ? OM_PAD_A : OM_ENTER); break;
+    case VK_BACK:   r = om_action(OM_BACKSPACE); break;
+    case VK_DELETE: r = om_action(OM_CLEAR); break;
+    default:
+        if (om_editing()) {                                  /* the character this key makes on this keyboard */
+            BYTE ks[256];
+            WCHAR u[4];
+            if (!GetKeyboardState(ks) || ToUnicode((UINT)w, MapVirtualKeyW((UINT)w, MAPVK_VK_TO_VSC), ks, u, 4, 0) != 1 ||
+                u[0] < 32 || u[0] > 126) return;
+            om_char((int)u[0]);
+        } else if (w == VK_SPACE && !repeat) r = om_action(OM_ENTER);
+        else return;
+    }
+    if (r == OM_CLOSE) { quit_close(); return; }
+    set_draw();
+}
+
 static int set_key(WPARAM w, LPARAM l, int down)
 {
     int repeat = (l & (1L << 30)) != 0;
     if (!down) return 1;
     if (w == VK_ESCAPE || w == VK_F1) { if (!repeat) quit_close(); return 1; }
-    if (w == VK_UP || w == VK_DOWN) {
+    if (w == VK_TAB) { if (!repeat) { set_page(!s_page); set_draw(); } return 1; }
+    if (s_page) { online_key(w, repeat); return 1; }
+    if (s_tab_focus) {                                       /* on the tabs */
+        if (w == VK_LEFT || w == VK_RIGHT) { set_page(1); om_set_sel(-1); }
+        else if (w == VK_DOWN || w == VK_RETURN || w == VK_SPACE) { s_tab_focus = 0; s_set_sel = 0; }
+        else if (w == VK_UP) { s_tab_focus = 0; s_set_sel = IT_QUIT; }
+        set_draw();
+        return 1;
+    }
+    if (w == VK_UP && s_set_sel == 0) { s_tab_focus = 1; s_set_armed = 0; set_draw(); }
+    else if (w == VK_UP || w == VK_DOWN) {
         do s_set_sel = (s_set_sel + (w == VK_UP ? SET_ITEMS - 1 : 1)) % SET_ITEMS;
         while (set_disabled(s_set_sel));
         s_set_armed = 0;
@@ -673,6 +808,32 @@ static LRESULT CALLBACK quit_wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     return DefWindowProcA(h, m, w, l);
 }
 
+/* ---- the connection screen of an online game (netplay.c netplay_conn_screen) --------------------------- */
+extern int  netplay_on(void);              /* netplay.c */
+extern int  netplay_conn_screen(char *name, size_t n, int *waited, int *left);
+extern void netplay_conn_choice(int c);
+static int s_net_active, s_net_stage, s_net_sel, s_net_waited, s_net_left;
+static char s_net_name[40];
+
+static void net_draw(void)
+{
+    OvSurf s;
+    HzFonts f;
+    Od o;
+    RECT d;
+    float sc;
+    if (!ov_begin(&s)) return;
+    sc = s.cw * 0.70f / 600.0f;
+    if (sc > s.ch * 1.10f / 600.0f) sc = s.ch * 1.10f / 600.0f;
+    hz_fonts_make(&f, sc);
+    o.dc = s.mdc; o.f = &f; o.s = sc;
+    o.ox = (s.cw - (int)(600 * sc)) / 2; o.oy = (s.ch - (int)(330 * sc)) / 2;
+    d = od_r(&o, 0, 0, 600, 330);
+    od_netlost(&o, s_net_stage, s_net_sel, s_net_name, s_net_waited, s_net_left);
+    hz_fonts_free(&f);
+    ov_end(&s, &d);
+}
+
 static void quit_draw(void)
 {
     OvSurf s;
@@ -681,6 +842,7 @@ static void quit_draw(void)
     int dw, dh, dx, dy, bw, bh, by, i, pw, bx;
     float sc;
     if (s_set_active) { set_draw(); return; }
+    if (s_net_active) { net_draw(); return; }
     if (!ov_begin(&s)) return;
     dw = s.cw * 70 / 100;
     if (dw > s.ch * 110 / 100) dw = s.ch * 110 / 100;
@@ -711,6 +873,7 @@ static void quit_draw(void)
     ov_end(&s, &d);
 }
 
+static int s_q_paused;                     /* the open overlay holds the game (not an online one) */
 static void quit_open(void)
 {
     /* The overlay window is owned by the game window; if that is not this window any more (or the
@@ -734,8 +897,11 @@ static void quit_open(void)
     xbox_InputKeysClear();            /* nothing the game saw as held stays held */
     nhl_input_block = 1; s_unblock_wait = 0; s_pad_valid = 0;     /* the game sees neutral pads while this is up */
     s_q_sel = 0; s_q_active = 1;
-    xbox_time_pause_begin();          /* the game's clocks stop; present() holds below */
-    xa2_set_muted(1);
+    s_q_paused = !netplay_on();       /* an online game runs on under the menu: the others are playing it too */
+    if (s_q_paused) {
+        xbox_time_pause_begin();      /* the game's clocks stop; present() holds below */
+        xa2_set_muted(1);
+    }
     quit_draw();
     ShowWindow(s_q_hwnd, SW_SHOWNOACTIVATE);
 #ifdef XRDBG
@@ -756,11 +922,12 @@ static void quit_close(void)
     fprintf(stderr, "[OVERLAY] close: active=%d set_active=%d hwnd=%p\n", s_q_active, s_set_active, (void *)s_q_hwnd);
 #endif
     if (s_q_active) {
-        xa2_set_muted(0); xbox_time_pause_end();
+        if (s_q_paused) { xa2_set_muted(0); xbox_time_pause_end(); }
+        s_q_paused = 0;
         s_unblock_wait = 1; s_unblock_t = GetTickCount();         /* neutral until the buttons are released */
     }
     s_q_active = 0;
-    s_set_active = 0; s_set_armed = 0;
+    s_set_active = 0; s_set_armed = 0; s_net_active = 0;
     if (s_q_hwnd) ShowWindow(s_q_hwnd, SW_HIDE);
 }
 
@@ -797,9 +964,14 @@ static void pad_overlay_poll(void)
     if (!s_pad_valid) { s_pad_prev = b; s_pad_valid = 1; return; }   /* what was held when it opened is not a press */
     press = (WORD)(b & ~s_pad_prev);
     dirs = (WORD)(b & 0x000F);
+    s_from_pad = 1;
     if (press & 0x1000) quit_key(VK_RETURN, 0, 1);                /* A */
     if (press & 0x2000) quit_key(VK_ESCAPE, 0, 1);                /* B */
     else if (press & 0x0010) quit_key(VK_ESCAPE, 0, 1);           /* Start */
+    if (s_q_active && s_set_active) {
+        if (press & 0x0300) quit_key(VK_TAB, 0, 1);               /* LB / RB: the other tab */
+        else if ((press & 0x4000) && s_page) quit_key(VK_BACK, 0, 1);   /* X: one character back */
+    }
     if (s_q_active) {
         WORD fire = 0;
         if (press & 0x000F) { fire = (WORD)(press & 0x000F); s_pad_rep = now + 350; }
@@ -809,6 +981,7 @@ static void pad_overlay_poll(void)
         else if (fire & 0x0004) quit_key(VK_LEFT, 0, 1);
         else if (fire & 0x0008) quit_key(VK_RIGHT, 0, 1);
     }
+    s_from_pad = 0;
     s_pad_prev = b;
 }
 
@@ -826,9 +999,12 @@ static void pad_unblock_tick(void)
     }
 }
 
+extern int netplay_lobby_state(void);      /* netplay.c: 0 no lobby */
 static void set_open(void)
 {
     s_set_active = 1; s_set_sel = 0; s_set_armed = 0;
+    if (netplay_on() || netplay_lobby_state()) s_page = 1;   /* online or in a lobby: straight to its page */
+    set_page(s_page);
     quit_open();
 }
 
@@ -850,11 +1026,114 @@ static void pad_open_poll(void)
     prev = b;
 }
 
+/* Opens, refreshes and closes the connection screen as netplay.c says; every frame, and while the game is held. */
+static void net_poll(void)
+{
+    char nm[40] = "";
+    int w = 0, l = 0, st = netplay_conn_screen(nm, sizeof nm, &w, &l);
+    if (!st) { if (s_net_active) quit_close(); return; }
+    if (!s_net_active) {
+        if (s_q_active) quit_close();                        /* any other menu gives way */
+        s_net_active = 1; s_net_sel = 0; s_net_stage = st; s_net_waited = w; s_net_left = l;
+        snprintf(s_net_name, sizeof s_net_name, "%s", nm);
+        fprintf(stderr, "[ONLINE] connection screen: %s\n", st == 2 ? "the other player left" : st == 3 ? "the games are loading" : "waiting for the other player");
+        quit_open();
+    } else if (st != s_net_stage || w != s_net_waited || l != s_net_left) {
+        if (st != s_net_stage) s_net_sel = 0;
+        s_net_stage = st; s_net_waited = w; s_net_left = l;
+        quit_draw();
+    }
+}
+/* Its keys (controller 1 arrives here as keys too). */
+static int net_key(WPARAM w, LPARAM l, int down)
+{
+    if (!down) return 1;
+    if (w == VK_LEFT || w == VK_UP) { s_net_sel = 0; quit_draw(); }
+    else if (w == VK_RIGHT || w == VK_DOWN) { s_net_sel = 1; quit_draw(); }
+    else if (w == VK_TAB) { s_net_sel ^= 1; quit_draw(); }
+    else if ((w == VK_RETURN || w == VK_SPACE) && !(l & (1L << 30))) {
+        if (s_net_stage >= 2 && s_net_sel == 1) { om_leave(); return 1; }
+        fprintf(stderr, "[ONLINE] connection screen: %s\n",
+                s_net_stage == 2 ? "play on alone" : s_net_stage == 3 ? "keep waiting" : s_net_sel ? "stop waiting" : "keep waiting");
+        if (s_net_stage != 3) netplay_conn_choice(s_net_sel ? 2 : 1);
+    }
+    return 1;
+}
+
+/* The chat pop-up: the newest message in a small window of its own over the running game, for 5 s, never taking
+ * input. It fades in over 0.2 s and out over the last 0.5 s. */
+static void toast_tick(void)
+{
+    static HWND hw;
+    static HDC mdc;
+    static HBITMAP bm;
+    static int id_shown, pw, ph;
+    static DWORD t0;
+    char nm[40], tx[80];
+    int id = 0;
+    RECT cr;
+    POINT o = { 0, 0 }, p0 = { 0, 0 };
+    SIZE sz;
+    float sc;
+    DWORD age;
+    BLENDFUNCTION bf;
+    if (!s_q_active && g.hwnd && !IsIconic(g.hwnd)) id = om_toast(nm, sizeof nm, tx, sizeof tx);
+    if (!id) { if (id_shown && hw) ShowWindow(hw, SW_HIDE); id_shown = 0; return; }
+    GetClientRect(g.hwnd, &cr);
+    ClientToScreen(g.hwnd, &o);
+    sc = cr.bottom / 720.0f;
+    if (sc < 0.6f) sc = 0.6f;
+    if (id != id_shown || pw != (int)(OD_TOAST_W * sc) || !bm) {
+        BITMAPINFO bi;
+        void *bits = NULL;
+        HzFonts f;
+        Od od;
+        int i;
+        if (hw && GetWindow(hw, GW_OWNER) != g.hwnd) { DestroyWindow(hw); hw = NULL; }
+        if (!hw) hw = CreateWindowExA(WS_EX_LAYERED | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW | WS_EX_TRANSPARENT, "STATIC", "",
+                                      WS_POPUP, 0, 0, 1, 1, g.hwnd, NULL, GetModuleHandleA(NULL), NULL);
+        if (!hw) return;
+        if (!mdc) mdc = CreateCompatibleDC(NULL);
+        pw = (int)(OD_TOAST_W * sc); ph = (int)(OD_TOAST_H * sc);
+        memset(&bi, 0, sizeof bi);
+        bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+        bi.bmiHeader.biWidth = pw; bi.bmiHeader.biHeight = -ph;
+        bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+        {   HBITMAP n = CreateDIBSection(mdc, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
+            if (!n || !bits) return;
+            SelectObject(mdc, n);
+            if (bm) DeleteObject(bm);
+            bm = n;
+        }
+        hz_fonts_make(&f, sc);
+        od.dc = mdc; od.f = &f; od.s = sc; od.ox = od.oy = 0;
+        od_toast(&od, nm, tx);
+        hz_fonts_free(&f);
+        GdiFlush();
+        for (i = 0; i < pw * ph; i++) ((uint32_t *)bits)[i] |= 0xFF000000u;
+        ov_shot((const uint32_t *)bits, pw, ph);
+        if (id != id_shown) { t0 = GetTickCount(); fprintf(stderr, "[ONLINE] chat pop-up\n"); }
+        id_shown = id;
+    }
+    age = GetTickCount() - t0;
+    bf.BlendOp = AC_SRC_OVER; bf.BlendFlags = 0; bf.AlphaFormat = AC_SRC_ALPHA;
+    bf.SourceConstantAlpha = (BYTE)(age < 200 ? age * 235 / 200 : age > OM_TOAST_MS ? 0 :
+                                    age > OM_TOAST_MS - 500 ? (OM_TOAST_MS - age) * 235 / 500 : 235);
+    o.x += (cr.right - pw) / 2; o.y += cr.bottom / 28;
+    sz.cx = pw; sz.cy = ph;
+    UpdateLayeredWindow(hw, NULL, &o, &sz, mdc, &p0, 0, &bf, ULW_ALPHA);
+    if (!IsWindowVisible(hw)) ShowWindow(hw, SW_SHOWNOACTIVATE);
+}
+
 /* Per frame: follow the game window when it moves or is resized. */
 static void quit_tick(void)
 {
     RECT cr;
     POINT o = { 0, 0 };
+    om_poll();                                         /* the lobby: the host started the game */
+    net_poll();                                        /* online: waiting for the other player, or they left */
+    toast_tick();
+    if (s_q_active && s_set_active && s_page && om_tick()) set_draw();   /* the ONLINE page: status, chat, search */
     if (!s_q_active || !g.hwnd) return;
     if (IsIconic(g.hwnd)) return;
     if (s_q_hwnd && !IsWindowVisible(s_q_hwnd)) {      /* hidden behind our back: show it again, on top, redrawn */
@@ -878,6 +1157,7 @@ static int quit_key(WPARAM w, LPARAM l, int down)
     }
 #endif
     if (s_q_active && s_set_active) return set_key(w, l, down);
+    if (s_q_active && s_net_active) return net_key(w, l, down);
     if (w == VK_ESCAPE) {
         if (down && !repeat) { if (s_q_active) quit_close(); else quit_open(); }
         return 1;
@@ -3480,6 +3760,7 @@ static void be_draw_impl(const Nv2aSurface *s, const Nv2aBatch *b)
     g.tris += count / 3;
 }
 
+static DWORD s_last_flip;
 static void pump_messages(void)
 {
     MSG msg;
@@ -4555,7 +4836,9 @@ static void be_flip(void)
     /* Paused: the flip does not return, so the game stops here until the overlay closes. */
     pad_unblock_tick();
     pad_open_poll();
-    while (s_q_active) { Sleep(8); pump_messages(); quit_tick(); pad_overlay_poll(); }
+    if (s_q_active && !s_q_paused) pad_overlay_poll();        /* online: the game runs on under the menu */
+    while (s_q_active && s_q_paused) { Sleep(8); pump_messages(); quit_tick(); pad_overlay_poll(); }
+    s_last_flip = GetTickCount();
     if (g.log && (g.flips % 300) == 0) {
         logf_("flips=%u t=%.1fs rcdraws=%u specs=%u specfail=%u spec_ms=%llu draws=%u tris=%u textures=%d decodes=%llu uploads=%llu decode_ms=%llu hash_ms=%llu\n",
               g.flips, (GetTickCount() - g.t0) / 1000.0, g.rc_draws, s_nspec, s_spec_fail, (unsigned long long)s_spec_ms, g.draws, g.tris, s_ntex,
@@ -4841,9 +5124,25 @@ static void be_blit(uint32_t src_va, uint32_t dst_va, uint32_t w, uint32_t h)
     logf_("blit 0x%08X -> 0x%08X %ux%u flip %u\n", src_va, dst_va, w, h, g.flips);
 }
 
+/* The GPU thread between passes (overrides/xbox_memory_layout.c): an online game held for the other player draws no
+ * frames, so the window is answered and the connection screen kept up to date from here. */
+static void net_idle(void)
+{
+    static DWORD last;
+    DWORD now = GetTickCount();
+    if (!g.hwnd || !netplay_on() || s_async || now - s_last_flip < 200 || now - last < 30) return;
+    last = now;
+    if (!s_net_active && !netplay_conn_screen(NULL, 0, NULL, NULL)) return;
+    pump_messages();
+    quit_tick();
+    if (s_net_active) pad_overlay_poll();
+}
+
 /* Called from main.c when RECOMP_D3D11=1. */
 void backend_d3d11_register(void)
 {
+    extern void (*nhl_gpu_idle)(void);
+    nhl_gpu_idle = net_idle;
     if (gfx_thread_start()) {
         nv2a_backend_register(&s_backend_async);
         nv2a_blit_register(ab_blit);

@@ -541,6 +541,9 @@ static void events(void)
         if(SDL_CursorVisible()){SDL_HideCursor();if(logged++<3)fprintf(stderr,"[GL] mouse pointer came back; hidden again\n");}
     }
 #endif
+#ifndef NHL_RELEASE
+    ov_test_keys();
+#endif
     while(SDL_PollEvent(&e)){
         if(e.type==SDL_QUIT)exit(0);
         if(ov_event(&e))continue;   /* JOJO item 14: Esc quit prompt, F1 settings */
@@ -553,9 +556,10 @@ static void events(void)
 #include "gl_frame_profile.inc"
 static void flip(void)
 {
-    init();events();Target *r=NULL;unsigned captured=0;
+    init();events();net_poll();om_poll();net_last_flip=(Uint32)SDL_GetTicks();Target *r=NULL;unsigned captured=0;
     for(int i=0;i<32;i++)if(targets[i].uses&&(!r||targets[i].w*targets[i].h>r->w*r->h))r=&targets[i];
     if(r)resolve(r);
+    net_pic=r;
     GLuint shown=r?smaa_apply(r):0;   /* F1 "SMAA Ultra": the anti-aliased copy, else the image as drawn */
     if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw=w,vh=w*3/4;if(vh>h){vh=h;vw=h*4/3;}if(s_stretch){vw=w;vh=h;}
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
@@ -575,7 +579,8 @@ static void flip(void)
         if(ov_fps_overlay_enabled()&&!ov_mode)
             ov_draw_fps_hud(w,h);
         extern int netplay_fast(void);int ffw=netplay_fast();   /* online startup race (netplay.c): every 8th frame shown, no waiting */
-        if(present_hz>0&&!cap_sync&&!ffw){
+        if(present_hz>0&&!cap_sync&&!ffw&&!netplay_on()){   /* online: the lockstep clock sets the pace */
+
             struct timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);
             uint64_t now=(uint64_t)ts.tv_sec*1000000000ull+(uint64_t)ts.tv_nsec;
             uint64_t period=(uint64_t)(1e9/present_hz);
@@ -585,6 +590,8 @@ static void flip(void)
             ts.tv_sec=(time_t)(next_present_ns/1000000000ull);ts.tv_nsec=(long)(next_present_ns%1000000000ull);
             {uint64_t s0=prof_on>0?prof_now():0;clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&ts,NULL);if(prof_on>0)prof_sleep_ns+=prof_now()-s0;}
         }
+        if(!ov_mode)ov_toast(w,h);   /* the chat pop-up */
+        else if(!ov_paused){if(ov_mode==2&&ov_page)om_tick();ov_draw(w,h);}   /* online: the menu over the running game */
         if(!ffw||(flips&7)==0){uint64_t s0=prof_on>0?prof_now():0;SDL_GL_SwapWindow(window);if(prof_on>0)prof_swap_ns+=prof_now()-s0;}
         {static long at=-2;static int am;static char ob[512];if(at==-2){const char *o=getenv("RECOMP_OVERLAY_AT");at=-1;if(o){snprintf(ob,sizeof ob,"%s",o);char *sc=strchr(ob,';');if(sc)*sc=0;at=atol(ob);am=strstr(ob,"settings")?2:1;}}
          if(at>=0&&flips>=(uint64_t)at){at=-1;fprintf(stderr,"[GL-OVERLAY] hook %s\n",ob);ov_open(am);const char *o=ob;if(am==2&&strstr(o,"hires")){ov_sel=IT_HIRES;set_put(IT_HIRES,!s_hires);}
@@ -592,7 +599,7 @@ static void flip(void)
              {int cl=am==2&&strstr(o,"close"),ye=strstr(o,"yes")!=NULL,la=strstr(o,"later")!=NULL;
               {const char *all=getenv("RECOMP_OVERLAY_AT"),*nx=all?strchr(all,';'):NULL;if(nx){char t[512];snprintf(t,sizeof t,"%s",nx+1);setenv("RECOMP_OVERLAY_AT",t,1);at=-2;}else unsetenv("RECOMP_OVERLAY_AT");}   /* "a;b;c": next step */
               if(cl){ov_settings_close();if(ye){ov_qsel=1;ov_action(OV_OK);}else if(la)ov_action(OV_BACK);}}}}   /* test hook (item 24/25) */   /* "...settings,hires": also toggle Hi-res (writes settings.ini) */   /* test hook: open an overlay at a flip */
-        if(ov_mode)ov_pause(r);
+        if(ov_mode&&ov_paused)ov_pause(r);
     }
     hitz_gl_pack_pump(flips);
     uint64_t now=SDL_GetPerformanceCounter();double freq=(double)SDL_GetPerformanceFrequency();
@@ -656,4 +663,4 @@ static void blit(uint32_t src,uint32_t dst,uint32_t w,uint32_t h)
     if(b->ms){glBindFramebuffer(GL_READ_FRAMEBUFFER,a->ms?a->msfbo:a->fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,b->msfbo);
         if(a->ms)glBlitFramebuffer(0,0,w*scale,h*scale,0,0,w*scale,h*scale,GL_COLOR_BUFFER_BIT,GL_NEAREST);b->dirty=0;}
 }
-void backend_gl_register(void){nv2a_backend_register(&backend);nv2a_blit_register(blit);}
+void backend_gl_register(void){extern void (*nhl_gpu_idle)(void);nhl_gpu_idle=ov_net_idle;nv2a_backend_register(&backend);nv2a_blit_register(blit);}

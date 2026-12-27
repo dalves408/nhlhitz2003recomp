@@ -10,8 +10,8 @@
  * inputs to catch it if they don't.
  *
  * Developer switch, prototype only (Windows):
- *   NHL_NETPLAY=host:47610           wait for a guest on UDP 47610 (we are port 1)
- *   NHL_NETPLAY=join:<ip>:47610      connect to a host (we are port 2)
+ *   NHL_NETPLAY=host:27620           wait for a guest on UDP 27620 (we are port 1)
+ *   NHL_NETPLAY=join:<ip>:27620      connect to a host (we are port 2)
  *   NHL_NETPLAY=record:<file>        no network: local pads 1 and 2, log the inputs
  *   NHL_NETPLAY=replay:<file>        no network, no pads: inputs from a log
  *   NHL_NETPLAY_LOG=<file>           input log for host/join (default: none)
@@ -148,6 +148,7 @@ int netplay_fast(void) { return s_ff || s_test_fast; }
  * other player's input; the player's answers arrive in s_ui_more (keep waiting), s_ui_stop (stop waiting) and
  * s_gone_ack (seen that the friend left: the game goes on, their pads neutral). */
 #define NP_GIVEUP_MS 30000u
+static volatile LONG s_start_t0;    /* before frame 1: waiting for everyone's game to load since then (ms, 0 = no) */
 static volatile LONG s_wait_t0, s_wait_end, s_ui_more, s_ui_stop, s_gone_ack;
 static void np_say(const char *fmt, ...)
 {
@@ -1178,7 +1179,7 @@ void netplay_init(void)
 {
     const char *e = getenv("NHL_NETPLAY"), *v;
     char host[256];
-    int port = 47610;
+    int port = 27620;
     s_mode = NP_OFF;
     if (!e || !*e) return;
     InitializeCriticalSection(&s_lock);
@@ -1264,7 +1265,7 @@ void netplay_init(void)
         s_mode = NP_OFF; nhl_usb_neutral_pads = 0;
         return;
     }
-    if (port <= 0) port = 47610;
+    if (port <= 0) port = 27620;
     s_port = port;
     {   /* NHL_NETPLAY_NAMES: the player on each port, "|" between (from the lobby) */
         const char *nm = getenv("NHL_NETPLAY_NAMES"), *me = getenv("NHL_NETPLAY_NAME"), *fr = getenv("NHL_NETPLAY_FRIEND");
@@ -1311,7 +1312,7 @@ void netplay_init(void)
                 if (n >= sizeof ip) n = sizeof ip - 1;
                 memcpy(ip, v, n); ip[n] = 0;
                 s_pr[0].addr.sin_family = AF_INET;
-                s_pr[0].addr.sin_port = htons((unsigned short)(c ? atoi(c + 1) : 47611));
+                s_pr[0].addr.sin_port = htons((unsigned short)(c ? atoi(c + 1) : 27621));
                 if (inet_pton(AF_INET, ip, &s_pr[0].addr.sin_addr) == 1) { s_pr[0].have = 1; s_poke_on = 1; np_say("sending to %s first", v); }
             }
             np_say("waiting for %d guest%s, this PC plays port%s %x", s_npr, s_npr == 1 ? "" : "s",
@@ -1364,6 +1365,7 @@ void netplay_before_frame(uint32_t f)
     if (f == 1 && (s_mode == NP_HOST || s_mode == NP_JOIN)) {
         uint32_t w0 = np_ms();
         np_say("frame 1: waiting for the other player");
+        InterlockedExchange(&s_start_t0, (LONG)(w0 | 1u));
         for (;;) {
             extern void nhl_pre_hold_fallback(void);   /* kernel_bridge.c */
             if (s_mode == NP_HOST && s_connected && !s_save_ready) {   /* the host: every guest has the saves */
@@ -1390,6 +1392,7 @@ void netplay_before_frame(uint32_t f)
                 InterlockedExchange(&s_save_ready, 1);
             }
         }
+        InterlockedExchange(&s_start_t0, 0);
     }
     if (s_mode == NP_HOST || s_mode == NP_JOIN) {
         extern volatile LONG nhl_intros_closed;   /* nhl_skip_intros.h */
@@ -1865,7 +1868,7 @@ static DWORD WINAPI np_find_thread(LPVOID arg)
     SOCKET s;
     struct sockaddr_in a;
     uint8_t pk[20];
-    int on = 1, round, i, sent = 0;
+    int on = 1, round, i, likely = 0, next, sent = 0;
 #ifdef _WIN32
     u_long nb = 1;
 #else
@@ -1898,14 +1901,18 @@ static DWORD WINAPI np_find_thread(LPVOID arg)
             struct in_addr ia;
             if (x && inet_pton(AF_INET, x, &ia) == 1) np_ft_add(ntohl(ia.s_addr));
         }
+        likely = s_nft;
         np_ft_sweep();
     }
+    next = likely;                                 /* the sweep goes on in the next round where the time ran out */
     put32(pk, NP_MAGIC); pk[4] = T_FIND; pk[5] = NP_VERSION; pk[6] = pk[7] = 0; put32(pk + 8, 0); put64(pk + 12, np_build_id());
     for (round = 0; round < 3; round++) {
         uint32_t t0 = np_ms();
+        if (next >= s_nft) next = likely;
         for (i = 0; i < s_nft; i++) {
             struct sockaddr_in to;
             int r;
+            if (i == likely) i = next;
             memset(&to, 0, sizeof to);
             to.sin_family = AF_INET; to.sin_port = htons((unsigned short)s_find_port); to.sin_addr.s_addr = htonl(s_ft[i]);
             r = sendto(s, (const char *)pk, 20, 0, (struct sockaddr *)&to, sizeof to);
@@ -1914,7 +1921,8 @@ static DWORD WINAPI np_find_thread(LPVOID arg)
                 np_find_wait(s, 20, 1);
                 r = sendto(s, (const char *)pk, 20, 0, (struct sockaddr *)&to, sizeof to);
             }
-            if (r >= 0 && round == 0) sent++;
+            if (i >= likely) next = i + 1;
+            if (i >= sent) sent = i + 1;           /* asked at least once: all up to here */
             if ((i & 63) == 63) np_find_drain(s);
         }
         t0 = np_ms();                              /* answers get their full time after the last send */
@@ -1925,7 +1933,7 @@ static DWORD WINAPI np_find_thread(LPVOID arg)
 #else
     close(s);
 #endif
-    np_say("search: asked %d addresses (%d sent), %d host(s) answered", s_nft, sent, s_nfound);
+    np_say("search: asked %d of %d addresses, %d host(s) answered", sent, s_nft, s_nfound);
     InterlockedExchange(&s_find_state, 2);
     return 0;
 }
@@ -2478,6 +2486,8 @@ int netplay_lobby_open(int host, const char *addr, int port, const char *name, i
     if (s_lb_sock == INVALID_SOCKET) { snprintf(s_lb_note, sizeof s_lb_note, "No network (error %d)", NP_SOCKERR()); return 0; }
 #ifndef _WIN32
     fcntl(s_lb_sock, F_SETFD, FD_CLOEXEC);
+#else
+    SetHandleInformation((HANDLE)s_lb_sock, HANDLE_FLAG_INHERIT, 0);
 #endif
     a.sin_addr.s_addr = htonl(INADDR_ANY);
     v = getenv("NHL_NETPLAY_BIND");                    /* developer switch: e.g. 127.0.0.1 for a test on one PC */
@@ -2823,6 +2833,12 @@ int netplay_conn_screen(char *name, size_t n, int *waited, int *left)
         snprintf(name, n, "%s", strcmp(nm, "Your friend") ? nm : "");   /* "": the screen says "your friend" */
     }
     if (s_gone) return s_gone_ack ? 0 : 2;
+    if (s_start_t0) {
+        uint32_t w = now - (uint32_t)s_start_t0;
+        if (waited) *waited = (int)(w / 1000u);
+        if (left) *left = w < 120000u ? (int)((120000u - w) / 1000u) : 0;
+        return w > 1500u ? 3 : 0;
+    }
     if (!t0) return 0;
     if (waited) *waited = (int)((now - t0) / 1000u);
     if (left) { int32_t l = (int32_t)((uint32_t)s_wait_end - now); *left = l > 0 ? (l + 999) / 1000 : 0; }

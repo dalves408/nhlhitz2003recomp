@@ -8,6 +8,9 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "gl_overlay_font.h"
+#include "online_menu.h"        /* the F1 menu's ONLINE tab, shared with Windows */
+extern int netplay_on(void);   /* netplay.c */
+extern int netplay_lobby_state(void);
 extern volatile int nhl_input_block;
 extern void xbox_set_vblank_hz(unsigned hz);
 enum{IT_RES,IT_FS,IT_STRETCH,IT_VSYNC,IT_FPS,IT_AA,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
@@ -18,7 +21,10 @@ static const char *const SET_OFFON[2]={"Off","On"};
 static const char *const SET_ANISO[5]={"Off","2x","4x","8x","16x"};
 static const char *const SET_STRETCH[2]={"Off (4:3)","On (fills window)"};
 static const char *const SET_FPS[6]={"30","60 (original)","120","144","240","Uncapped"};
-static int ov_mode;            /* 0 none, 1 quit prompt, 2 settings, 3 restart prompt (item 25) */
+static int ov_mode;            /* 0 none, 1 quit prompt, 2 settings, 3 restart prompt (item 25), 4 the online connection screen */
+static int ov_page,ov_tabs,ov_paused;   /* F1: 0 SETTINGS / 1 ONLINE; the cursor is on the tabs; the overlay holds the game */
+static int net_stage,net_sel,net_waited,net_left;static char net_name[40];
+static void ov_restart(void);
 static char ov_cwd[4096];
 static int ov_qsel,ov_sel,ov_armed;
 static int s_stretch,s_vsync,s_fpsi=1,s_hires,s_hires_boot,s_scale_cfg=1;
@@ -65,6 +71,7 @@ static int fps_index(int hz){int best=0,bd=1<<30;if(hz>=360)hz=0;for(int i=0;i<6
 static void ov_settings_load(void)
 {
     if(!getcwd(ov_cwd,sizeof ov_cwd))ov_cwd[0]=0;
+    om_init(ov_cfg_path,ov_restart);   /* [online]; starting or leaving an online game restarts through ov_restart */
     int present_env=getenv("RECOMP_PRESENT_HZ")!=NULL;
     env_default("RECOMP_RENDER_SCALE",cfg_get("resolution_scale",1));
     env_default("RECOMP_GL_FULLSCREEN",cfg_get("fullscreen",0)!=0);
@@ -161,7 +168,7 @@ enum{OV_ART_BACK=2,OV_ART_WORDMARK,OV_ART_PUCK,OV_TEX_N};
 static GLuint ov_prog,ov_vao,ov_vbo,ov_tex[OV_TEX_N];static GLint ov_usz,ov_umode;
 static int ov_art_w[OV_TEX_N],ov_art_h[OV_TEX_N];
 static OvVert ov_buf[24000];static int ov_n,ov_cur;
-static float ov_sw,ov_sh;
+static float ov_sw,ov_sh,ov_alpha=1;   /* ov_alpha: all of it, for the chat pop-up's fade */
 /* RGBA, from $HITZ_UI_ART, ../ui/art beside the player (the packaged layout) or the source tree */
 static int ov_art_load(int slot,const char *name)
 {
@@ -220,7 +227,7 @@ static void ov_flush(void)
 }
 static void ov_vert(float x,float y,float u,float v,unsigned rgb,float a)
 {
-    OvVert q={x,y,u,v,((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,a};ov_buf[ov_n++]=q;
+    OvVert q={x,y,u,v,((rgb>>16)&255)/255.f,((rgb>>8)&255)/255.f,(rgb&255)/255.f,a*ov_alpha};ov_buf[ov_n++]=q;
 }
 /* any four corners (top left, top right, bottom right, bottom left), top and bottom colours */
 static void ov_quad4(int tex,const float *xy,const float *uv,unsigned top,unsigned bot,float a)
@@ -347,13 +354,34 @@ static void ov_option(float x0,float y0,float x1,float y1,const char *label,cons
 static void ov_hints(float x0,float x1,float cy,float h,const char *a,const char *b,const char *keys,float s)
 {
     const char *lab[2]={a,b};const char *btn[2]={"A","B"};unsigned col[2]={0x40BA34,0xDE2622};float x=x0;
-    for(int i=0;i<2;i++){
+    for(int i=0;i<(b?2:1);i++){
         ov_rect(x,cy-h/2,x+h,cy+h/2,col[i],1);ov_box_edge(x,cy-h/2,x+h,cy+h/2,1*s,OV_CHROME);
         ov_text(1,btn[i],h*0.8f,x,x+h,cy,1,OV_WHITE);x+=h+6*s;
         ov_text(0,lab[i],h*0.8f,x,x1,cy,0,OV_WHITE);x+=ov_text_w(0,lab[i],h*0.8f)+22*s;}
     ov_text(1,keys,ov_fit(1,keys,h*0.62f,x1-x),x,x1,cy,2,OV_TEXT);
 }
-static void ov_draw(int cw,int ch)
+/* ---- the online screens (online_menu.c, online_draw.inc) with the parts above ---- */
+typedef struct{float s,ox,oy;}Od;
+#define ODX(v) (o->ox+(v)*o->s)
+#define ODY(v) (o->oy+(v)*o->s)
+static void od_rect(Od *o,float x0,float y0,float x1,float y1,unsigned rgb){ov_rect(ODX(x0),ODY(y0),ODX(x1),ODY(y1),rgb,1);}
+static void od_edge(Od *o,float x0,float y0,float x1,float y1,unsigned rgb){ov_box_edge(ODX(x0),ODY(y0),ODX(x1),ODY(y1),o->s,rgb);}
+static void od_text(Od *o,int font,const char *t,float x0,float y0,float x1,float y1,int align,unsigned rgb)
+{   /* fine and body text are the body atlas, headings the title one */
+    int f=font==2?0:1;float px=(font==0?15.f:font==1?18.5f:22.f)*o->s,w=(x1-x0)*o->s;char b[256];
+    snprintf(b,sizeof b,"%s",t?t:"");
+    {float t=ov_text_w(f,b,px);if(t>w)px*=w/t>0.65f?w/t*0.99f:0.65f;}   /* a little too long: smaller; far too long: cut */
+    if(ov_text_w(f,b,px)>w){size_t n=strlen(b);while(n>0){n--;snprintf(b+n,sizeof b-n,"...");if(ov_text_w(f,b,px)<=w)break;}}
+    ov_text(f,b,px,ODX(x0),ODX(x1),ODY((y0+y1)/2),align,rgb);
+}
+static void od_option(Od *o,float x0,float y0,float x1,float y1,const char *l,const char *v,int sel,int dis){ov_option(ODX(x0),ODY(y0),ODX(x1),ODY(y1),l,v,sel,dis,o->s);}
+static void od_button(Od *o,float x0,float y0,float x1,float y1,const char *t,int sel){ov_button(ODX(x0),ODY(y0),ODX(x1),ODY(y1),t,sel,o->s);}
+static void od_plate(Od *o,float x0,float y0,float x1,float y1,const char *t){ov_plate(ODX(x0),ODY(y0),ODX(x1),ODY(y1),t,o->s);}
+static void od_frame(Od *o,float w,float h){ov_frame(ODX(0),ODY(0),ODX(w),ODY(h),o->s);}
+static void od_hints(Od *o,float x0,float y0,float x1,float y1,const char *a,const char *b,const char *keys){ov_hints(ODX(x0),ODX(x1),ODY((y0+y1)/2),(y1-y0)*o->s,a,b,keys,o->s);}
+#include "online_draw.inc"
+/* GL state for the overlay's own drawing into the window, and the backend's back afterwards */
+static void ov_gl_begin(int cw,int ch)
 {
     ov_gl_init();ov_sw=(float)cw;ov_sh=(float)ch;
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glViewport(0,0,cw,ch);
@@ -361,8 +389,33 @@ static void ov_draw(int cw,int ch)
     glColorMask(1,1,1,1);glEnable(GL_BLEND);glBlendEquation(GL_FUNC_ADD);glBlendFunc(GL_SRC_ALPHA,GL_ONE_MINUS_SRC_ALPHA);
     glUseProgram(ov_prog);glUniform2f(ov_usz,(float)cw,(float)ch);glUniform1i(glGetUniformLocation(ov_prog,"tx"),0);
     glActiveTexture(GL_TEXTURE0);glBindSampler(0,0);glBindVertexArray(ov_vao);glBindBuffer(GL_ARRAY_BUFFER,ov_vbo);ov_n=0;ov_cur=1;
+}
+static void ov_gl_end(void)
+{
+    ov_flush();glDisable(GL_BLEND);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBindVertexArray(vao);
+    program=0;state_valid=0;bound_framebuffer=~0u;viewport_w=viewport_h=0;pack_invalidate_bindings(0);for(int i=0;i<4;i++)bound_samplers[i]=~0u;
+}
+/* The chat pop-up over the running game: 5 s, fading in and out. */
+static void ov_toast(int cw,int ch)
+{
+    static int shown;static Uint32 t0;char nm[40],tx[80];int id=ov_mode?0:om_toast(nm,sizeof nm,tx,sizeof tx);
+    if(!id){shown=0;return;}
+    if(id!=shown){shown=id;t0=SDL_GetTicks();fprintf(stderr,"[ONLINE] chat pop-up\n");}
+    Uint32 age=(Uint32)SDL_GetTicks()-t0;
+    float s=ch/720.f,a=age<200?age/200.f:age>OM_TOAST_MS?0:age>OM_TOAST_MS-500?(OM_TOAST_MS-age)/500.f:1;if(s<0.6f)s=0.6f;
+    Od o={s,(cw-OD_TOAST_W*s)/2,ch/28.f};
+    ov_gl_begin(cw,ch);ov_alpha=a*0.92f;
+    od_toast(&o,nm,tx);
+    ov_gl_end();ov_alpha=1;
+}
+static void ov_draw(int cw,int ch)
+{
+    ov_gl_begin(cw,ch);
     ov_rect(0,0,(float)cw,(float)ch,0,160/255.f);                         /* dim: black, alpha 160 */
-    if(ov_mode==1||ov_mode==3){int rs=ov_mode==3;
+    if(ov_mode==4){
+        float s=cw*0.70f/600;if(s>ch*1.10f/600)s=ch*1.10f/600;
+        Od o={s,(cw-600*s)/2,(ch-330*s)/2};od_netlost(&o,net_stage,net_sel,net_name,net_waited,net_left);
+    }else if(ov_mode==1||ov_mode==3){int rs=ov_mode==3;
         const char *msg=rs?"RESTART NOW?":"QUIT THE GAME?";
         float dw=cw*0.70f;if(dw>ch*1.10f)dw=ch*1.10f;float s=dw/600.f,dh=330*s,dx=(cw-dw)/2,dy=(ch-dh)/2;
         ov_frame(dx,dy,dx+dw,dy+dh,s);
@@ -377,13 +430,15 @@ static void ov_draw(int cw,int ch)
         if(dh>ch*0.96f){dh=ch*0.96f;s=dh/600.f;dw=760*s;}
         float dx=(cw-dw)/2,dy=(ch-dh)/2,x0=dx+30*s,x1=dx+dw-30*s,y=dy+108*s,rh=40*s;
         ov_frame(dx,dy,dx+dw,dy+dh,s);
-        {float r=ov_brand(dx+18*s,dy+12*s,78*s),pw=ov_text_w(0,"SETTINGS",34*s)+70*s;ov_plate(r+22*s,dy+30*s,r+22*s+pw,dy+72*s,"SETTINGS",s);}
+        ov_brand(dx+18*s,dy+12*s,78*s);
+        Od o={s,dx,dy};od_tabs(&o,354,ov_page,ov_page?om_sel()<0:ov_tabs);
+        if(ov_page){OmPage p;om_fill(&p);od_online(&o,&p);}else{
         for(int i=0;i<IT_CLOSE;i++){char buf[128];snprintf(buf,sizeof buf,"%s",set_text(i));
-            ov_option(x0,y,x1,y+rh-6*s,SET_LABEL[i],buf,i==ov_sel,set_disabled(i),s);y+=rh;}
+            ov_option(x0,y,x1,y+rh-6*s,SET_LABEL[i],buf,i==ov_sel&&!ov_tabs,set_disabled(i),s);y+=rh;}
         {float bw=250*s,by=y+8*s,bh=40*s;
-         ov_button(x0,by,x0+bw,by+bh,"CLOSE MENU",ov_sel==IT_CLOSE,s);
-         ov_button(x1-bw,by,x1,by+bh,ov_armed?"PRESS AGAIN TO QUIT":"QUIT GAME",ov_sel==IT_QUIT,s);}
-        ov_hints(x0,x1,dy+dh-34*s,24*s,"CHANGE","CLOSE","Arrows or D-pad: choose and change.  Saved automatically.  F1 or Esc closes.",s);
+         ov_button(x0,by,x0+bw,by+bh,"CLOSE MENU",ov_sel==IT_CLOSE&&!ov_tabs,s);
+         ov_button(x1-bw,by,x1,by+bh,ov_armed?"PRESS AGAIN TO QUIT":"QUIT GAME",ov_sel==IT_QUIT&&!ov_tabs,s);}
+        ov_hints(x0,x1,dy+dh-34*s,24*s,"CHANGE","CLOSE","Arrows or D-pad: choose and change.  Tab, or LB / RB: Online.  F1 or Esc closes.",s);}
     }
     ov_flush();
     {   /* RECOMP_OVERLAY_SHOT=<path>: each drawn overlay frame is also saved as <path>-<n>.ppm (for checking its look) */
@@ -405,8 +460,11 @@ static void ov_draw(int cw,int ch)
 }
 extern void xbox_time_pause_begin(void),xbox_time_pause_end(void),xa2_set_muted(int);
 /* item 27: as backend_d3d11.c quit_open/quit_close: the guest clocks stop and the sound is muted while an overlay is up */
-static void ov_open(int m){if(!ov_mode){xbox_time_pause_begin();xa2_set_muted(1);fprintf(stderr,"[GL-OVERLAY] pause\n");}ov_mode=m;ov_qsel=0;ov_armed=0;if(m==2)ov_sel=0;nhl_input_block=1;}
-static void ov_close(void){if(ov_mode){xa2_set_muted(0);xbox_time_pause_end();fprintf(stderr,"[GL-OVERLAY] resume\n");}ov_mode=0;nhl_input_block=0;next_present_ns=0;}
+static void ov_set_page(int p){ov_page=p;ov_tabs=0;ov_armed=0;if(p)om_open();}
+/* An online game runs on under the menu: the others are playing it too. */
+static void ov_open(int m){if(!ov_mode){ov_paused=!netplay_on();if(ov_paused){xbox_time_pause_begin();xa2_set_muted(1);}fprintf(stderr,"[GL-OVERLAY] %s\n",ov_paused?"pause":"open, the online game runs on");}
+    ov_mode=m;ov_qsel=0;ov_armed=0;if(m==2){ov_sel=0;ov_set_page(netplay_on()||netplay_lobby_state()?1:ov_page);}nhl_input_block=1;}
+static void ov_close(void){if(ov_mode){if(ov_paused){xa2_set_muted(0);xbox_time_pause_end();}ov_paused=0;fprintf(stderr,"[GL-OVERLAY] resume\n");}ov_mode=0;nhl_input_block=0;next_present_ns=0;}
 static void ov_quit(const char *why){fprintf(stderr,"[GL-OVERLAY] quit: %s\n",why);fflush(stderr);exit(0);}
 static void ov_restart(void)
 {   /* settings.ini is written on every change; shut down like exit() would, then exec ourselves */
@@ -417,8 +475,10 @@ static void ov_restart(void)
     char **av=calloc((size_t)argc+1,sizeof *av);{size_t i=0;for(int a=0;a<argc;a++){av[a]=buf+i;i+=strlen(buf+i)+1;}}
     fprintf(stderr,"[GL-OVERLAY] restart: relaunching %s\n",av[0]);fflush(stdout);fflush(stderr);
     hitz_gl_pack_shutdown();hitz_linux_performance_shutdown();
-    SDL_Quit();                                   /* closes audio device, GL context and window */
-    for(int fd=3;fd<1024;fd++)close(fd);
+    /* The game's other threads run on until the exec (sound, pads, files): take only the window away here, not SDL's
+     * sound under the sound thread, and let the exec close every file at once. */
+    SDL_QuitSubSystem(SDL_INIT_VIDEO);
+    for(int fd=3;fd<1024;fd++){int fl=fcntl(fd,F_GETFD);if(fl>=0)fcntl(fd,F_SETFD,fl|FD_CLOEXEC);}
     if(ov_cwd[0]&&chdir(ov_cwd)){}
     for(int i=0;i<env_injected_n;i++)unsetenv(env_injected[i]);   /* child re-reads settings.ini */
     execv("/proc/self/exe",av);
@@ -426,8 +486,66 @@ static void ov_restart(void)
 }
 static void ov_settings_close(void){ov_close();}   /* item 27: no option needs a restart (mode 3 / ov_restart unused) */
 enum{OV_UP,OV_DOWN,OV_LEFT,OV_RIGHT,OV_OK,OV_BACK,OV_YES,OV_NO,OV_TAB};
+static int ov_from_pad;        /* the action being handled is a button on controller 1 */
+extern int netplay_conn_screen(char *name,size_t n,int *waited,int *left);extern void netplay_conn_choice(int c);
+/* Opens, refreshes and closes the connection screen as netplay.c says; every frame, and while the game is held. */
+static void net_poll(void)
+{
+    char nm[40]="";int w=0,l=0,st=netplay_conn_screen(nm,sizeof nm,&w,&l);
+    if(!st){if(ov_mode==4)ov_close();return;}
+    if(ov_mode!=4){
+        if(ov_mode)ov_close();                        /* any other menu gives way */
+        net_sel=0;
+        fprintf(stderr,"[ONLINE] connection screen: %s\n",st==2?"the other player left":st==3?"the games are loading":"waiting for the other player");
+        ov_open(4);
+    }else if(st!=net_stage)net_sel=0;
+    net_stage=st;net_waited=w;net_left=l;snprintf(net_name,sizeof net_name,"%s",nm);
+}
+static void net_action(int a)
+{
+    if(a==OV_LEFT||a==OV_UP)net_sel=0;else if(a==OV_RIGHT||a==OV_DOWN)net_sel=1;else if(a==OV_TAB)net_sel^=1;
+    else if(a==OV_OK){
+        if(net_stage>=2&&net_sel){om_leave();return;}
+        fprintf(stderr,"[ONLINE] connection screen: %s\n",net_stage==2?"play on alone":net_stage==3?"keep waiting":net_sel?"stop waiting":"keep waiting");
+        if(net_stage!=3)netplay_conn_choice(net_sel?2:1);}
+}
+/* The ONLINE page. pad: from controller 1. */
+static void online_action(int a,int pad)
+{
+    int r=OM_STAY;
+    if(om_sel()<0){                                   /* on the tabs */
+        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(0);ov_tabs=1;}else if(a==OV_DOWN||a==OV_OK)om_set_sel(0);
+        return;}
+    switch(a){case OV_UP:r=om_action(OM_UP);break;case OV_DOWN:r=om_action(OM_DOWN);break;case OV_LEFT:r=om_action(OM_LEFT);break;
+    case OV_RIGHT:r=om_action(OM_RIGHT);break;case OV_OK:r=om_action(pad?OM_PAD_A:OM_ENTER);break;}
+    if(r==OM_CLOSE)ov_close();
+}
+/* Its typing: 1 when the key was a character, Backspace, Del or Ctrl+V for the selected row. Letters follow the
+ * keyboard's layout; the shifted signs are the US ones. */
+static int online_type(const SDL_Event *e)
+{
+#ifdef HITZ_SDL3
+    SDL_Keymod mod=e->key.mod;int shift=(mod&SDL_KMOD_SHIFT)!=0,ctrl=(mod&SDL_KMOD_CTRL)!=0,caps=(mod&SDL_KMOD_CAPS)!=0;
+#else
+    int mod=e->key.keysym.mod,shift=(mod&KMOD_SHIFT)!=0,ctrl=(mod&KMOD_CTRL)!=0,caps=(mod&KMOD_CAPS)!=0;
+#endif
+    int k=(int)HITZ_KEYSYM(*e),ch=0;
+    static const char pl[]="`-=[]\\;',./1234567890",sh[]="~_+{}|:\"<>?!@#$%^&*()";const char *c;
+    if(om_sel()<0)return 0;
+    if(k==SDLK_BACKSPACE){om_action(OM_BACKSPACE);return 1;}
+    if(k==SDLK_DELETE){om_action(OM_CLEAR);return 1;}
+    if(!om_editing())return 0;
+    if(ctrl){if(k=='v'&&!e->key.repeat){char *t=SDL_GetClipboardText();if(t){om_paste(t);SDL_free(t);}}return k=='v';}
+    if(k>='a'&&k<='z')ch=shift!=caps?k-32:k;
+    else if(k>=32&&k<127){ch=k;if(shift&&(c=strchr(pl,k))!=NULL)ch=sh[c-pl];}
+    else if(k>=(int)SDLK_KP_1&&k<=(int)SDLK_KP_9)ch='1'+k-(int)SDLK_KP_1;
+    else if(k==(int)SDLK_KP_0)ch='0';else if(k==(int)SDLK_KP_PERIOD)ch='.';
+    if(!ch)return 0;
+    om_char(ch);return 1;
+}
 static void ov_action(int a)
 {
+    if(ov_mode==4){net_action(a);return;}
     if(ov_mode==3){   /* restart prompt: same keys/buttons as the quit prompt */
         if(a==OV_LEFT||a==OV_RIGHT||a==OV_TAB||a==OV_UP||a==OV_DOWN)ov_qsel^=1;
         else if(a==OV_OK){if(ov_qsel)ov_restart();ov_close();}
@@ -443,9 +561,15 @@ static void ov_action(int a)
         return;
     }
     int n;
+    if(a==OV_TAB){ov_set_page(!ov_page);return;}
+    if(ov_page&&a!=OV_BACK){online_action(a,ov_from_pad);return;}
+    if(ov_tabs&&a!=OV_BACK){                          /* the cursor is on the tabs */
+        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(1);om_set_sel(-1);}else if(a==OV_UP){ov_tabs=0;ov_sel=IT_QUIT;}else if(a==OV_DOWN||a==OV_OK){ov_tabs=0;ov_sel=0;}
+        return;}
+    if(a==OV_UP&&ov_sel==0){ov_tabs=1;ov_armed=0;return;}
     switch(a){
     case OV_UP:ov_armed=0;do ov_sel=(ov_sel+SET_ITEMS-1)%SET_ITEMS;while(set_disabled(ov_sel));break;
-    case OV_DOWN:case OV_TAB:ov_armed=0;do ov_sel=(ov_sel+1)%SET_ITEMS;while(set_disabled(ov_sel));break;
+    case OV_DOWN:ov_armed=0;do ov_sel=(ov_sel+1)%SET_ITEMS;while(set_disabled(ov_sel));break;
     case OV_LEFT:case OV_RIGHT:if((n=set_count(ov_sel))>0)set_put(ov_sel,(set_get(ov_sel)+(a==OV_LEFT?n-1:1))%n);break;
     case OV_OK:
         if(ov_sel==IT_CLOSE)ov_settings_close();
@@ -460,8 +584,11 @@ static int ov_event(const SDL_Event *e)
 {
     if(e->type==SDL_KEYDOWN){SDL_Keycode k=HITZ_KEYSYM(*e);
         if(!ov_mode){if(e->key.repeat)return 0;if(k==SDLK_ESCAPE){ov_open(1);return 1;}if(k==SDLK_F1){ov_open(2);return 1;}return 0;}
+        if(ov_mode==4&&(k==SDLK_ESCAPE||k==SDLK_F1))return 1;   /* the connection screen wants an answer */
         if(k==SDLK_ESCAPE){if(ov_mode==2)ov_settings_close();else ov_close();return 1;}
         if(k==SDLK_F1){if(ov_mode==2)ov_settings_close();else if(ov_mode==3)ov_close();else ov_open(2);return 1;}
+        if(ov_mode==2&&ov_page&&online_type(e))return 1;
+        if(e->key.repeat&&(k==SDLK_RETURN||k==SDLK_KP_ENTER)&&ov_mode==2&&ov_page)return 1;
         switch(k){case SDLK_UP:ov_action(OV_UP);break;case SDLK_DOWN:ov_action(OV_DOWN);break;case SDLK_LEFT:ov_action(OV_LEFT);break;
         case SDLK_RIGHT:ov_action(OV_RIGHT);break;case SDLK_TAB:ov_action(OV_TAB);break;case SDLK_RETURN:case SDLK_KP_ENTER:case SDLK_SPACE:ov_action(OV_OK);break;
         case SDLK_y:ov_action(OV_YES);break;case SDLK_n:ov_action(OV_NO);break;}
@@ -474,13 +601,18 @@ static int ov_event(const SDL_Event *e)
      if(e->type==SDL_CONTROLLERBUTTONDOWN){
         if(HITZ_PADBUTTON(*e)==SDL_CONTROLLER_BUTTON_BACK){pad_back=1;return 0;}
         if(HITZ_PADBUTTON(*e)==SDL_CONTROLLER_BUTTON_START&&pad_back){
+            if(ov_mode==4)return 1;
             if(ov_mode==2)ov_settings_close();else if(ov_mode==3)ov_close();else ov_open(2);
             return 1;}
      }}
     if(ov_mode&&e->type==SDL_CONTROLLERBUTTONDOWN){
-        switch(HITZ_PADBUTTON(*e)){case SDL_CONTROLLER_BUTTON_DPAD_UP:ov_action(OV_UP);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:ov_action(OV_DOWN);break;
+        ov_from_pad=1;
+        switch(HITZ_PADBUTTON(*e)){case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(ov_mode==2)ov_action(OV_TAB);break;
+        case SDL_CONTROLLER_BUTTON_X:if(ov_mode==2&&ov_page&&om_sel()>=0)om_action(OM_BACKSPACE);break;
+        case SDL_CONTROLLER_BUTTON_DPAD_UP:ov_action(OV_UP);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:ov_action(OV_DOWN);break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:ov_action(OV_LEFT);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:ov_action(OV_RIGHT);break;
-        case SDL_CONTROLLER_BUTTON_A:ov_action(OV_OK);break;case SDL_CONTROLLER_BUTTON_B:case SDL_CONTROLLER_BUTTON_START:ov_action(OV_BACK);break;}
+        case SDL_CONTROLLER_BUTTON_A:ov_action(OV_OK);break;case SDL_CONTROLLER_BUTTON_B:case SDL_CONTROLLER_BUTTON_START:if(ov_mode!=4)ov_action(OV_BACK);break;}
+        ov_from_pad=0;
         return 0;   /* the pad driver still tracks its state; the game sees neutral pads */
     }
     return 0;
@@ -574,9 +706,43 @@ static void ov_pause(Target *r)
 {
     int shot=getenv("RECOMP_OVERLAY_SHOT")!=NULL;
     const char *hv=getenv("RECOMP_OVERLAY_HOLD_MS");Uint32 hold=hv?(Uint32)atoi(hv):0,t0=SDL_GetTicks();   /* test only: auto-close */
-    while(ov_mode){if(hold&&SDL_GetTicks()-t0>hold){ov_close();break;}int w,h;SDL_GL_GetDrawableSize(window,&w,&h);
+    while(ov_mode&&ov_paused){om_poll();if(ov_mode==2&&ov_page)om_tick();if(hold&&SDL_GetTicks()-t0>hold){ov_close();break;}int w,h;SDL_GL_GetDrawableSize(window,&w,&h);
         if(r)ov_blit_frame(r,w,h);else{glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);}
         ov_draw(w,h);SDL_GL_SwapWindow(window);SDL_Delay(8);events();
         if(shot&&ov_mode)SDL_Delay(1);}
     if(aniso_dirty)state_valid=0;
 }
+/* The GPU thread between passes (overrides/xbox_memory_layout.c): an online game held for the other player draws no
+ * frames, so the connection screen is kept up to date, over the last picture, from here. */
+static Target *net_pic;static Uint32 net_last_flip;
+static void ov_net_idle(void)
+{
+    static Uint32 last;Uint32 now;
+    if(!window||!netplay_on())return;
+    now=(Uint32)SDL_GetTicks();
+    if(now-net_last_flip<200||now-last<30)return;
+    last=now;net_poll();
+    if(ov_mode==4)events();
+    if(ov_mode!=4)return;
+    int w,h;SDL_GL_GetDrawableSize(window,&w,&h);
+    if(net_pic)ov_blit_frame(net_pic,w,h);else{glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);}
+    ov_draw(w,h);SDL_GL_SwapWindow(window);
+}
+#ifndef NHL_RELEASE
+/* Developers: RECOMP_OVERLAY_KEYS="<ms>:<key>,<ms>:<key>,..." presses keys (SDL's names, or one character) that long
+ * after the start, to drive the menus in a test; RECOMP_OVERLAY_KEYS_ONLINE is for an online game. Each is used once,
+ * not again after the restart into or out of a game. */
+static void ov_test_keys(void)
+{
+    static char *p;static int on=-1;
+    if(on<0){const char *nm=netplay_on()?"RECOMP_OVERLAY_KEYS_ONLINE":"RECOMP_OVERLAY_KEYS",*v=getenv(nm);
+        on=v&&*v;if(on){p=strdup(v);unsetenv(nm);}}
+    while(on&&p&&*p&&SDL_GetTicks()>=strtoul(p,NULL,10)){
+        char *k=strchr(p,':');char nm[32];size_t n=0;SDL_Event e;
+        if(!k){on=0;return;}
+        for(k++;*k&&(*k!=','||!n)&&n+1<sizeof nm;)nm[n++]=*k++;
+        nm[n]=0;p=*k==','?k+1:k;
+        memset(&e,0,sizeof e);e.type=SDL_KEYDOWN;HITZ_KEYSYM(e)=SDL_GetKeyFromName(nm);
+        if(!ov_event(&e))fprintf(stderr,"[GL-OVERLAY] test key %s: not taken\n",nm);}
+}
+#endif

@@ -1525,6 +1525,7 @@ static uint64_t jojo_now_ns(void)
 static void jojo_sleep_us(int us)
 {   struct timespec ts={0,(long)us*1000}; nanosleep(&ts,NULL); }
 #endif
+void (*nhl_gpu_idle)(void);
 static DWORD WINAPI nv2a_ack_thread(LPVOID param)
 {
     volatile uint32_t *regs = (volatile uint32_t *)param;
@@ -1567,6 +1568,7 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
          * The advance now happens after the scan, further down, which is
          * also the only ordering that gives the title real back-pressure. */
         fence_mirrors_tick();
+        if (nhl_gpu_idle) nhl_gpu_idle();   /* an online game held for the other player: its screen (the back ends) */
         dsp_ack_tick();
         poke_tick();
         counter_mirrors_tick();

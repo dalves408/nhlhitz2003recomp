@@ -1,0 +1,126 @@
+/* online_draw.inc -- the online screens' layout, the same on Windows (backend_d3d11.c) and Linux (gl_overlay.inc).
+ *
+ * The including file defines, for its own `Od` context, these helpers. Sizes are layout units (the F1 menu is
+ * 760 x 600), colours 0xRRGGBB:
+ *   od_rect   a filled box              od_edge  a box outline           od_text   one line, "..." when too long
+ *   od_option a "<  value  >" row       od_button  od_plate  od_frame  od_brand  od_hints   the menus' own parts */
+enum { OD_FINE, OD_BODY, OD_HEAD };
+enum { OD_LEFT, OD_CENTER, OD_RIGHT };
+#define OD_WHITE  0xF6F8FC
+#define OD_TEXT   0xCEDAEC
+#define OD_DIM    0x7688A6
+#define OD_YELLOW 0xFFD400
+#define OD_ORANGE 0xFF7A00
+#define OD_CHROME 0xC6CCD6
+#define OD_STEEL  0x38609C
+#define OD_DARK   0x080A0E
+#define OD_SEL    0x102A5C
+
+/* SETTINGS | ONLINE beside the brand. focus: the cursor is on them (then the open one is lit like a button). */
+static void od_tabs(Od *o, float x, int active, int focus)
+{
+    static const char *const T[2] = { "SETTINGS", "ONLINE" };
+    int i;
+    for (i = 0; i < 2; i++) {
+        float x0 = x + i * 186, x1 = x0 + 176, y0 = 34, y1 = 74;
+        if (i == active && focus) { od_button(o, x0, y0, x1, y1, T[i], 1); continue; }
+        od_rect(o, x0, y0, x1, y1, i == active ? OD_SEL : OD_DARK);
+        od_edge(o, x0, y0, x1, y1, i == active ? OD_YELLOW : OD_STEEL);
+        if (i == active) od_rect(o, x0, y1 - 4, x1, y1, OD_ORANGE);
+        od_text(o, OD_HEAD, T[i], x0, y0, x1, y1, OD_CENTER, i == active ? OD_YELLOW : OD_TEXT);
+    }
+}
+
+/* the ONLINE page, y 100..540 of the F1 menu */
+static void od_online(Od *o, const OmPage *p)
+{
+    const float x0 = 30, x1 = 730;
+    float y = 100;
+    int i;
+    if (!p->lobby) {
+        for (i = 0; i < p->nrows; i++, y += 40) {
+            const OmRow *r = &p->rows[i];
+            if (r->shown_only) {
+                od_text(o, OD_BODY, r->label, x0 + 16, y, x0 + 180, y + 34, OD_LEFT, OD_DIM);
+                od_text(o, OD_BODY, r->value, x0 + 180, y, x1 - 8, y + 34, OD_RIGHT, OD_TEXT);
+            } else
+                od_option(o, x0, y, x1, y + 34, r->label, r->value, p->sel == i, r->disabled);
+        }
+        y += 12;
+    } else {
+        for (i = 0; i < p->nseats; i++) {                    /* the players */
+            const OmSeat *s = &p->seats[i];
+            float c0 = x0 + i * 177.0f, c1 = c0 + 169;
+            char n[4];
+            snprintf(n, sizeof n, "P%d", i + 1);
+            od_rect(o, c0, y, c1, y + 52, OD_DARK);
+            od_edge(o, c0, y, c1, y + 52, OD_STEEL);
+            od_rect(o, c0, y, c0 + 5, y + 52, s->name ? s->color : OD_STEEL);
+            od_text(o, OD_HEAD, n, c0 + 11, y, c0 + 40, y + 52, OD_LEFT, s->name ? s->color : OD_DIM);
+            od_text(o, OD_BODY, s->name ? s->name : "Open", c0 + 42, y + 5, c1 - 5, y + 28, OD_LEFT, s->name ? OD_WHITE : OD_DIM);
+            od_text(o, OD_FINE, s->name ? s->sub : "waiting", c0 + 42, y + 27, c1 - 5, y + 47, OD_LEFT, OD_DIM);
+        }
+        y += 58;
+        od_text(o, OD_BODY, p->status, x0, y, x1, y + 24, OD_CENTER, OD_TEXT);
+        y += 28;
+        od_rect(o, x0, y, x1, y + 216, OD_DARK);             /* the chat, newest at the bottom */
+        od_edge(o, x0, y, x1, y + 216, OD_STEEL);
+        if (!p->nlines) od_text(o, OD_BODY, "No messages yet", x0, y, x1, y + 216, OD_CENTER, OD_DIM);
+        for (i = 0; i < p->nlines; i++) {
+            const OmLine *l = &p->lines[i];
+            float ly = y + 3 + (OM_LINES - p->nlines + i) * 21.0f;
+            if (!l->name) { od_text(o, OD_FINE, l->text, x0 + 12, ly, x1 - 12, ly + 21, OD_CENTER, OD_DIM); continue; }
+            od_text(o, OD_BODY, l->name, x0 + 12, ly, x0 + 156, ly + 21, OD_LEFT, l->color);
+            od_text(o, OD_BODY, l->text, x0 + 164, ly, x1 - 12, ly + 21, OD_LEFT, OD_WHITE);
+        }
+        y += 222;
+        od_rect(o, x0, y, x1, y + 32, p->sel == 0 ? OD_SEL : OD_DARK);
+        od_edge(o, x0, y, x1, y + 32, p->sel == 0 ? OD_YELLOW : OD_STEEL);
+        od_text(o, OD_BODY, "Message", x0 + 12, y, x0 + 100, y + 32, OD_LEFT, p->sel == 0 ? OD_YELLOW : OD_DIM);
+        od_text(o, OD_BODY, p->input, x0 + 104, y, x1 - 10, y + 32, OD_LEFT, OD_WHITE);
+        y += 40;
+    }
+    for (i = 0; i < p->nbuttons; i++) {
+        float w = (x1 - x0 - 14.0f * (p->nbuttons - 1)) / p->nbuttons, bx = x0 + i * (w + 14);
+        od_button(o, bx, y, bx + w, y + 38, p->buttons[i], p->sel == p->nrows + i);
+    }
+    od_text(o, OD_BODY, p->help, x0, y + 44, x1, y + 68, OD_CENTER, OD_YELLOW);
+    od_hints(o, x0, 554, x1, 578, "SELECT", "CLOSE", "Tab, or LB / RB: Settings and Online.   F1 or Esc closes.");
+}
+
+/* The connection screen, 600 x 330: stage 1 the game waits for the other player, 2 the other player is
+ * gone, 3 the games are still loading. */
+static void od_netlost(Od *o, int stage, int sel, const char *name, int waited, int left)
+{
+    char a[120], b[120];
+    const char *t = stage == 2 ? "PLAYER LEFT" : stage == 3 ? "GETTING READY" : "WAITING";
+    od_frame(o, 600, 330);
+    od_plate(o, 150, 34, 450, 78, t);
+    if (stage == 2) {
+        snprintf(a, sizeof a, "%.32s is no longer in the game.", name[0] ? name : "The other player");
+        snprintf(b, sizeof b, "Play on without them, or go back to playing offline.");
+    } else if (stage == 3) {
+        snprintf(a, sizeof a, "Waiting for every player's game to load.");
+        snprintf(b, sizeof b, "The match menu opens by itself. %d seconds so far.", waited);
+    } else {
+        snprintf(a, sizeof a, "No answer from %.32s for %d seconds.", name[0] ? name : "the other player", waited);
+        snprintf(b, sizeof b, "The game goes on as soon as they are back. Waiting %d more seconds.", left);
+    }
+    od_text(o, OD_BODY, a, 24, 112, 576, 138, OD_CENTER, OD_WHITE);
+    od_text(o, OD_BODY, b, 24, 140, 576, 166, OD_CENTER, OD_TEXT);
+    od_button(o, 34, 190, 292, 234, stage == 2 ? "PLAY ON ALONE" : "KEEP WAITING", sel == 0);
+    od_button(o, 308, 190, 566, 234, stage == 2 ? "LEAVE ONLINE" : stage == 3 ? "LEAVE ONLINE" : "STOP WAITING", sel == 1);
+    od_hints(o, 30, 276, 570, 300, "SELECT", NULL, "Left / Right and Enter.");
+}
+
+/* The chat pop-up, OD_TOAST_W x OD_TOAST_H */
+#define OD_TOAST_W 460
+#define OD_TOAST_H 66
+static void od_toast(Od *o, const char *name, const char *text)
+{
+    od_rect(o, 0, 0, OD_TOAST_W, OD_TOAST_H, 0x071024);
+    od_edge(o, 0, 0, OD_TOAST_W, OD_TOAST_H, OD_CHROME);
+    od_rect(o, 0, 0, 6, OD_TOAST_H, OD_ORANGE);
+    od_text(o, OD_HEAD, name, 18, 6, OD_TOAST_W - 10, 30, OD_LEFT, OD_YELLOW);
+    od_text(o, OD_BODY, text, 18, 31, OD_TOAST_W - 10, 58, OD_LEFT, OD_WHITE);
+}
