@@ -34,7 +34,8 @@ the same tab goes back to playing offline.
   **OPEN FIREWALL PORTS** on the Settings program's ONLINE page (**OPEN FIREWALL** in the F1 menu), or choose **Allow** when
   Windows asks.
 - **Over the internet:** the host's router must forward UDP port **27620** to their PC, or everyone joins the same VPN, such
-  as Tailscale. Joining needs nothing. **Internet play has not been tested yet**; home-network play has.
+  as Tailscale. Joining needs nothing. Home-network play is tested, and so
+  is a short match over Tailscale between two networks. **Port forwarding has not been tested yet.**
 - **Speed:** all PCs run the match together, so the slowest one sets the pace.
 - **When a connection drops,** a screen counts the wait and lets you keep waiting, play on or leave.
 - **Phone chat:** in the lobby or the online game choose **PHONE CHAT** (or press **Y** on a controller) and scan the code. The
@@ -158,10 +159,10 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | filled in with the final build |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | filled in with the final build |
-| `NHLHitz2003-1.0.4-Linux-x64.AppImage` | filled in with the final build |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | filled in with the final build |
+| `NHLHitz2003-Setup-1.0.4.exe` | `8f81d8cde8e667c1526b744642c8d6cfc6969696edc9c2fffe2df20a2c713367` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `ab51e4145e09db3ee3d13aec34bf185b5aadeaec8dcaf359d5b7c16933b8d7dc` |
+| `NHLHitz2003-1.0.4-Linux-x64.AppImage` | `d323593e696eeb84fde91c46d970d88f31c2cba1c187ab57dfede3de26be1099` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `c236397397db7f04f4ef08f7dde6120e1d7c7d77d5c56a9820d145dfe172bd10` |
 
 Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json`.
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36,
@@ -197,6 +198,8 @@ Online play, 2026-12-27, with test packages of the same source (the Windows ZIP'
   over, and a match of 5,880 frames in step, apart from three single-frame differences that cleared themselves.
 - Four players, development and release builds: four copies on one PC, and three copies on two PCs with two players sharing
   one. A PC cut off in the middle and a player leaving were handled as described above.
+- The final 1.0.4 packages, AppImage host and Windows guest on two different networks over Tailscale: 5,220 frames in step,
+  apart from one single-frame difference that cleared itself. Phone chat worked there too, before and in the game.
 - The longest match so far was about a minute and a half of play.
 - Phone chat: the QR codes from the Windows and Linux screens decode; a script acting as the phone sent and read messages over the
   network, before and after the restart; a wrong code is refused.
@@ -252,7 +255,7 @@ Added 2026-12-27, with the packages listed above or the same source:
   nothing newer than glibc 2.35.
 
 Not yet tested (needs real hardware or a test PC):
-- Online over the internet, a full online match, and phone chat with a real phone.
+- Online through a forwarded router port, a full online match, and phone chat with a real phone.
 - The firewall box in Setup and the F1 button through to the end, and switching off an old rule that blocks the game.
 - An Xbox pad and a PlayStation pad on Windows: menus, rumble, unplug/replug, F1 and Back+Start.
   Open from the first test (XInput + SDL build): no rumble felt from a PlayStation 4 pad until Vibration was
