@@ -127,6 +127,8 @@ static struct {
 #include "xrdbg.h"
 uint64_t hitz_flip_count(void) { return (uint64_t)g.flips; }   /* hitz_debug.c: frames presented */
 #define HITZ_NOTE_EXIT(w) xrdbg_note_exit(w)
+#elif defined(HITZ_PLAYER_BUILD)
+#define HITZ_NOTE_EXIT(w) fprintf(stderr, "[EXIT] %s\n", w)      /* the player's log, player_log.c */
 #else
 #define HITZ_NOTE_EXIT(w) ((void)0)
 #endif
@@ -968,22 +970,14 @@ static void shader_prewarm(void);
 
 static FILE *open_graphics_report(void)
 {
-#if defined(NHL_RELEASE) && !defined(XRDBG)
+#ifdef XRDBG
+    char path[MAX_PATH];
+    if (!nhl_data_path(path, sizeof path, "debug\\graphics.txt")) return NULL;   /* the kit made the folder */
+    return fopen(path, "w+b");
+#elif defined(NHL_RELEASE)
     char path[MAX_PATH];
     if (!nhl_data_path(path, sizeof path, "graphics.txt")) return NULL;
     return fopen(path, "w+b");
-#elif defined(XRDBG)
-    WCHAR path[MAX_PATH];
-    DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA",path,MAX_PATH);
-    if (!length || length > MAX_PATH - 40) return NULL;
-    wcscat_s(path,MAX_PATH,L"\\NHLHitz2003");
-    CreateDirectoryW(path,NULL);
-#ifdef XRDBG
-    wcscat_s(path,MAX_PATH,L"\\debug");
-    CreateDirectoryW(path,NULL);
-#endif
-    wcscat_s(path,MAX_PATH,L"\\graphics.txt");
-    return _wfopen(path,L"w+b");
 #else
     return NULL;
 #endif
@@ -3947,6 +3941,8 @@ static int settings_path(char *out, size_t n)
 static int want_fullscreen_at_start(void)
 {
     char path[MAX_PATH];
+    const char *mode = getenv("RECOMPLAUNCHER_MODE");    /* RecompLauncher's Big Picture: always fullscreen (not saved) */
+    if (mode && !_stricmp(mode, "bigpicture")) return 1;
     if (!settings_path(path, sizeof path)) return 1;
     return GetPrivateProfileIntA("display", "fullscreen", 1, path) != 0;
 }

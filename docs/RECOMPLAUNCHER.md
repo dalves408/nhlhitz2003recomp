@@ -1,52 +1,30 @@
 # RecompLauncher packaging
 
-The Windows SDK ZIP and Linux SDK tarball carry `recomplauncher.json` at
-their root. They declare the Xbox USA disc or extracted folder, a headless
-prepare command, the Play entry, INI settings, and the save folder. Since 1.0.4
-the settings file and saves are in the game's own folder (`{install}/data/settings.ini`,
-`{install}/data/SaveData`) on both platforms, and VSync defaults to on. The Windows
-ZIP also carries `SDL3.dll` for non-Xbox controllers. Validate both platforms'
-`recomplauncher.json` against `https://recomplauncher.com/schema/recomplauncher.json`
-with `jsonschema` for every release. Prepare
-validates the supported `default.xbe` hash and required game files. The
-optional Redump verification badge needs independently sourced dump metadata.
+The rules are RecompLauncher's own: [DEVELOPERS.md](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md)
+and [ADD-SUPPORT.md](https://github.com/elripalda/RecompLauncher/blob/main/docs/ADD-SUPPORT.md). Read both again before a
+release: they change often. This describes the state checked on 2026-12-27.
 
-On Linux, the SDK tarball contains the same AppImage offered for standalone
-use. Keep the tarball as the launcher-selected asset. The upstream launcher
-prefers a bare AppImage when both assets have equivalent platform and
-architecture labels, and its manifest reader looks beside the installed
-executable. In 1.0.3 the archive carries the `Linux-x64` labels and the
-standalone asset uses the `Standalone.AppImage` suffix, so the launcher
-ranks the SDK archive first.
-
-Make the standalone AppImage executable and open it. It runs setup if valid
-game data is missing. To add textures, recreate menu entries or install an
-updated AppImage into an existing game folder, run it with `--setup`.
-The wizard keeps the existing game and texture reuse, local or resumable
-texture download, and separate Play and Settings shortcuts. Setup copies the
-AppImage into the selected game folder under a stable name for those shortcuts.
-The settings app is also available with `--settings`.
-
-The Linux candidate still uses the same player and system dependencies as
-the previous Linux installer, plus an AppImage runtime. Use
-`--appimage-extract-and-run` if FUSE is unavailable. The SDK prepare wrapper
-uses extraction automatically and leaves texture downloads to standalone
-setup.
-
-On Windows, use the normal Inno Setup EXE for standalone installs or the ZIP
-for automatic SDK setup. Both use the same importer. The ZIP is an
-alternative packaging of the release player, importer and settings tool.
-The standalone installer still offers the optional texture pack.
+- **Where the file is:** at the top of the Windows ZIP, at the root of the AppImage, and in the Linux tar.gz.
+- **Copy:** `inputs` with one `game` input (the old top-level `game` field is deprecated).
+- **Data:** everything the game writes goes to `{data}` (`<install>/recompdata`), passed as `RECOMPLAUNCHER_DATA`:
+  `SaveData`, `settings.ini`, `keymap.ini`, `logs`, `cache`. On Windows `native/overrides/nhl_data_dir.h` handles it for
+  every program; on Linux `native/installer/linux/appimage.py`. Under the launcher nothing is moved in from older
+  folders (the launcher does not allow that; its save backups carry the saves over, so `saves` keeps its one entry).
+- **Game files:** `{install}/game_files` on Windows (as in earlier versions), `{data}/game_files` on Linux.
+- **Linux:** the launcher unpacks the AppImage and starts `AppRun` in a plain folder with `APPIMAGE` unset.
+- **Setup step (`prepare`):** `--prepare --game=<copy>` (plus the destination on Windows). It runs again after every
+  update, so with the files already there it prints `progress 1 Already built`, also without a copy (`keeps_copy`). A refused
+  copy prints `wrong-input game <reason>`. What a cancelled run left is cleared at the next start.
+- **Play:** `opens: game`; Big Picture mode starts full screen.
+- **Logs:** `folders.logs`, so the newest log goes with a crash report.
+- **Dumps:** none listed. Redump's size and CRC-32 for this disc have not been checked, and the rules forbid guessing.
 
 ## Build and check
 
-- Windows: `python scripts/build_installer.py --version 1.0.3 --test --sdk`
-- Linux: use `scripts/build_linux_test_installer.py` with the usual source,
-  project and output arguments plus `--appimagetool` and
-  `--appimage-runtime` pointing to the official x86-64 tool and runtime.
-
-For a local SDK check, extract the platform archive and add that folder via
-RecompLauncher’s Developer tools. Check the Level 3 setup, import a supported
-disc, change a setting and press Play.
-
-[RecompLauncher developer guide](https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md)
+- Windows: `python scripts/build_installer.py --version <version> --sdk` writes the ZIP next to Setup.
+- Linux: build the player and run `scripts/build_linux_test_installer.py` on Ubuntu 22.04 (glibc 2.35; the script stops
+  if anything needs a newer one), with `--sdl3-lib`, `--sevenzip`, `--appimagetool` and `--appimage-runtime`.
+- Validate both `recomplauncher.json` files against `https://recomplauncher.com/schema/recomplauncher.json` with `jsonschema`.
+- Run the AppImage the launcher's way: `--appimage-extract`, then from another folder
+  `env -u APPIMAGE RECOMPLAUNCHER=1 RECOMPLAUNCHER_DATA=<folder> squashfs-root/AppRun --prepare --game=<copy>`, then `--play`.
+- In the launcher: Settings > Developers > Add a build.

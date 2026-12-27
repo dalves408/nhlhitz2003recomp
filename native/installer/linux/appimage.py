@@ -27,13 +27,11 @@ def running_image():
 
 
 def launcher_data_folder():
-    """Inside a RecompLauncher install (recomplauncher.json beside the AppImage) saves and settings live in that
-    folder's data/, which is where the launcher's manifest points ({install}/data). Anywhere else this is None
-    and the data folder is <game folder>/data."""
-    image = running_image()
-    if image and (image.parent / 'recomplauncher.json').is_file():
-        return image.parent / 'data'
-    return None
+    """RecompLauncher's data folder for this game ({install}/recompdata), or None when it did not start us. The
+    launcher unpacks the AppImage and runs its AppRun from that plain folder (APPIMAGE is not set), so game files,
+    saves, settings, logs and caches all go there and nowhere else."""
+    data = os.environ.get('RECOMPLAUNCHER_DATA')
+    return Path(data).resolve() if data else None
 
 
 def clean_env():
@@ -74,6 +72,9 @@ class AppImageBackend(ProductionBackend):
                         self.default_folder = folder
                         break
         self.data = Path(os.environ.get('XDG_RUNTIME_DIR') or tempfile.gettempdir())   # only for the setup lock
+        launcher = launcher_data_folder()
+        if launcher:
+            self.image_folder = self.default_folder = self.data = launcher
 
     @contextmanager
     def setup_lock(self):
@@ -88,6 +89,8 @@ class AppImageBackend(ProductionBackend):
     def program_path(self, dest):
         """The AppImage that runs the installed game: this one when it is already in the install folder,
         otherwise the copy Setup puts there."""
+        if launcher_data_folder():
+            return ROOT / 'AppRun'
         image = running_image()
         if image and image.parent == Path(dest).resolve():
             return image
@@ -106,15 +109,33 @@ class AppImageBackend(ProductionBackend):
 
     def install(self, destination, textures, shortcut, report, source):
         with self.setup_lock():
+            if launcher_data_folder():      # the launcher keeps the program itself, and has its own shortcuts
+                return super().install(destination, textures, False, report, source, install_program=False)
             return super().install(destination, textures, shortcut, report, source)
 
     def prepare(self, destination, source, textures):
         def report(percent, message):
             print(f'progress {percent / 100:.4f} {" ".join(message.splitlines())}', flush=True)
         with self.setup_lock():
+            # RecompLauncher ends a cancelled setup by killing it: clear what such a run left behind.
+            for leftover in Path(destination).glob('.hitz-setup-*'):
+                shutil.rmtree(leftover, ignore_errors=True)
             existing = self.installed_game(destination)
-            if source and existing and source.resolve() != existing.resolve():
-                self.validate(source, lambda message: report(0, message))
+            if source and not (existing and source.resolve() == existing.resolve()):
+                try:
+                    self.validate(source, lambda message: report(0, message))
+                except (OSError, ValueError) as exc:    # Easy Setup goes back to that row and shows the reason
+                    print('wrong-input game ' + ' '.join(str(exc).split()), flush=True)
+                    raise
+            if existing and not textures:
+                try:
+                    self.validate(existing, lambda message: report(0, message))
+                except (OSError, ValueError):
+                    if not source:
+                        raise ValueError('The game files are damaged. Choose your disc image again.') from None
+                else:
+                    report(100, 'Already built')
+                    return
             super().install(destination, textures, False, report, source, install_program=False)
         if self.downloaded:                 # no window to ask: the default is to delete the download
             try:
@@ -155,7 +176,7 @@ def main():
     try:
         backend = AppImageBackend()
         image = running_image()
-        own = image.parent if image else None
+        own = launcher_data_folder() or (image.parent if image else None)
         if args.data_dir:
             destination = args.data_dir
         elif own and (backend.installed_game(own) or args.prepare and backend.usable_as_is(own)):
@@ -163,7 +184,7 @@ def main():
         else:
             destination = backend.default_folder
         destination = destination.expanduser().resolve()
-        data = launcher_data_folder() or data_folder(destination)   # saves, settings, logs: in the install folder
+        data = launcher_data_folder() or data_folder(destination)    # saves, settings, logs: in the install folder
         os.environ['NHLHITZ2003_DATA'] = str(data)
         if args.prepare:
             backend.prepare(destination, args.game, args.textures)

@@ -47,6 +47,9 @@ HITZ_ENV_INLINE char *hitz_player_getenv(const char *name)
         HITZ_RUNTIME("INLINE_SHORTFIX");
         HITZ_RUNTIME("INLINE_FFP");
 #undef HITZ_RUNTIME
+        /* On unless told otherwise, and only for developers: they would fill the player's log. */
+        if (!strcmp(name, "RECOMP_READ_LOG") || !strcmp(name, "RECOMP_KERNEL_SUMMARY") ||
+            !strcmp(name, "RECOMP_RENDER_PROGRESS")) return (char *)"0";
         return NULL;
     }
     return getenv(name);

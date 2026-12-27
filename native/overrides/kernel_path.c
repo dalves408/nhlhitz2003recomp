@@ -575,8 +575,10 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
 translate:
     if (g_xbox_path_hook)
         g_xbox_path_hook(xbox_path);
+#ifndef HITZ_PLAYER_BUILD     /* thousands of lines; a file that fails to open is still logged ([FILE]) */
     fprintf(stderr, "  [PATH] %s\n", xbox_path);
     fflush(stderr);
+#endif
     {
         WCHAR remainder_wide[MAX_PATH];
         MultiByteToWideChar(CP_ACP, 0, remainder, -1, remainder_wide, MAX_PATH);

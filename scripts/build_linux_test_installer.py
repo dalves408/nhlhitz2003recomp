@@ -49,7 +49,7 @@ mkdir -p "$DATA" "$CACHE"
 # Files that older versions kept in ~/.local/share/nhlhitz2003 are moved here once. A file that exists in
 # both places keeps the newer copy; the older copy goes to data/old-folder-backup, nothing is deleted.
 OLD="${XDG_DATA_HOME:-$HOME/.local/share}/nhlhitz2003"
-if [ -d "$OLD" ] && [ "$OLD" != "$DATA" ] && [ ! -e "$DATA/.moved-from-old-folder" ]; then
+if [ -z "${RECOMPLAUNCHER_DATA:-}" ] && [ -d "$OLD" ] && [ "$OLD" != "$DATA" ] && [ ! -e "$DATA/.moved-from-old-folder" ]; then
     BACKUP="$DATA/old-folder-backup"
     for item in SaveData settings.ini keymap.ini logs texture_pack; do
         from="$OLD/$item"; to="$DATA/$item"
@@ -83,13 +83,27 @@ export RECOMP_GL_TEXTURE_WATCH=1 RECOMP_GL_TEXTURE_WATCH_CLEAR_EVERY=8 RECOMP_GL
 export RECOMP_GL_TEXTURE_INDEX=1 RECOMP_PB_IDLE_WAIT_US=100
 export RECOMP_GL_SHADER_PREWARM="$CACHE/hitz_prewarm.txt"
 export RECOMP_TEXPACK="$GAME_ROOT/texture_pack"
+# RecompLauncher's Big Picture mode: always fullscreen, whatever the saved setting is.
+if [ "${RECOMPLAUNCHER_MODE:-}" = bigpicture ]; then export RECOMP_GL_FULLSCREEN=1; fi
 # The Python bundled for Setup and Settings puts its own libraries on LD_LIBRARY_PATH; the game needs none of
 # them, so it gets the caller's original value back.
 if [ -n "${HITZ_ORIG_LD_LIBRARY_PATH+x}" ]; then
     if [ -n "$HITZ_ORIG_LD_LIBRARY_PATH" ]; then export LD_LIBRARY_PATH="$HITZ_ORIG_LD_LIBRARY_PATH"; else unset LD_LIBRARY_PATH; fi
 fi
 cd "$ROOT/native"
-exec ./build-linux/nhl_hitz_2003 "$GAME_ROOT/game_files" "$@" > "$DATA/logs/play.log" 2>&1
+# play.log is the latest launch, as on Windows; the ones before keep their date, the newest 9 (the names sort).
+LOG="$DATA/logs/play.log"
+[ ! -f "$LOG" ] || mv -f "$LOG" "$DATA/logs/play-$(date -r "$LOG" +%Y%m%d-%H%M%S).log"
+ls -1 "$DATA/logs"/play-*.log 2>/dev/null | sort -r | tail -n +10 | while IFS= read -r f; do rm -f -- "$f"; done
+{
+    echo "NHL Hitz 20-03 @VERSION@ (Linux), started $(date)"
+    uname -srm
+    [ -r /etc/os-release ] && sed -n "s/^PRETTY_NAME=//p" /etc/os-release
+    echo "Data folder: $DATA"
+    [ -r "$DATA/settings.ini" ] && sed "s/^/  /" "$DATA/settings.ini"
+    true
+} > "$LOG" 2>&1
+exec ./build-linux/nhl_hitz_2003 "$GAME_ROOT/game_files" "$@" >> "$LOG" 2>&1
 '''
 
 # Libraries that every Linux desktop has (or that must come from the system: glibc, the X server's and the
@@ -156,25 +170,49 @@ def bundle_python(root):
     return sorted(libs)
 
 
-def bundle_7zip(root):
+def bundle_7zip(root, source):
     """7-Zip for the texture pack, found on PATH as 7zz."""
     tools = root / 'tools'
     (tools / '7zip').mkdir(parents=True)
     for name in ('7z', '7z.so'):
-        shutil.copy2(Path('/usr/lib/7zip') / name, tools / '7zip' / name)
+        shutil.copy2(source / name, tools / '7zip' / name)
     (tools / 'bin').mkdir()
     launcher = tools / 'bin/7zz'
     launcher.write_text('#!/bin/sh\nexec "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/7zip/7z" "$@"\n')
     launcher.chmod(0o755)
+    listing = subprocess.run([str(launcher), 'i'], capture_output=True, text=True).stdout
+    if not re.search(r'\b7z\b', listing) or 'LZMA2' not in listing:
+        raise SystemExit('the bundled 7-Zip cannot read .7z archives:\n' + listing[-800:])
     if Path('/usr/share/doc/7zip/copyright').is_file():
         (root / 'player/LICENSES').mkdir(parents=True, exist_ok=True)
         shutil.copyfile('/usr/share/doc/7zip/copyright', root / 'player/LICENSES/7zip-copyright.txt')
 
 
-def package_appimage(root, output, version, tool, runtime, project):
+MAX_GLIBC = (2, 35)  # Ubuntu 22.04: build the player and this package there, so it runs on that glibc and newer
+
+
+def check_glibc(root):
+    """Stop if any program or library in the AppDir needs a glibc newer than MAX_GLIBC (built on too new a system)."""
+    too_new = []
+    for path in sorted(root.rglob('*')):
+        if not path.is_file() or path.is_symlink():
+            continue
+        with path.open('rb') as f:
+            if f.read(4) != b'\x7fELF':
+                continue
+        info = subprocess.run(['readelf', '--version-info', '-W', str(path)], capture_output=True, text=True).stdout
+        need = max((tuple(map(int, v)) for v in re.findall(r'GLIBC_(\d+)\.(\d+)', info)), default=(0, 0))
+        if need > MAX_GLIBC:
+            too_new.append(f'  glibc {need[0]}.{need[1]}: {path.relative_to(root)}')
+    if too_new:
+        raise SystemExit(f'needs a glibc newer than {MAX_GLIBC[0]}.{MAX_GLIBC[1]} (build on Ubuntu 22.04):\n'
+                         + '\n'.join(too_new))
+
+
+def package_appimage(root, output, version, tool, runtime, project, sevenzip):
     shutil.copyfile(project / 'native/installer/linux/appimage.py', root / 'appimage.py')
     bundle_python(root)
-    bundle_7zip(root)
+    bundle_7zip(root, sevenzip)
     app_run = root / 'AppRun'
     app_run.write_text('''#!/bin/sh
 set -eu
@@ -194,13 +232,16 @@ exec "$root/python/bin/python3" "$root/appimage.py" "$@"
         'Comment=Play NHL Hitz 20-03\nExec=AppRun\nIcon=nhl-hitz-2003\n'
         'Terminal=false\nCategories=Game;SportsGame;\n')
     shutil.copyfile(root / 'icon.png', root / 'nhl-hitz-2003.png')
-    # The Linux-x64 SDK archive should win the launcher's asset selection.
-    artifact = output / f'NHLHitz2003-{version}-Standalone.AppImage'
+    # RecompLauncher reads the manifest from the root of the AppImage, which it unpacks and runs as a plain folder.
+    manifest_text = json.dumps(manifest('linux'), indent=2) + '\n'
+    (root / 'recomplauncher.json').write_text(manifest_text)
+    check_glibc(root)
+    artifact = output / f'NHLHitz2003-{version}-Linux-x64.AppImage'
     subprocess.run([str(tool), '--runtime-file', str(runtime), '--no-appstream', str(root), str(artifact)],
                    env=dict(os.environ, ARCH='x86_64', APPIMAGE_EXTRACT_AND_RUN='1'), check=True)
-    # RecompLauncher archive: the same AppImage and the launcher's manifest, nothing else.
+    # The same AppImage and manifest as an archive, for launchers that take that instead.
     sdk_manifest = root.parent / 'recomplauncher.json'
-    sdk_manifest.write_text(json.dumps(manifest('linux'), indent=2) + '\n')
+    sdk_manifest.write_text(manifest_text)
     archive = output / f'NHLHitz2003-{version}-Linux-x64.tar.gz'
     with tarfile.open(archive, 'w:gz') as tar:
         tar.add(artifact, arcname='NHLHitz2003.AppImage')
@@ -216,6 +257,7 @@ def main():
     ap.add_argument('--output', type=Path, required=True)
     ap.add_argument('--version', default='1.0.4-linux')
     ap.add_argument('--sdl3-lib', type=Path, help='libSDL3.so.0 to ship beside the player (required when the player is built on SDL3)')
+    ap.add_argument('--sevenzip', type=Path, default=Path('/usr/lib/7zip'), help='the folder with 7z and 7z.so')
     ap.add_argument('--appimagetool', type=Path)
     ap.add_argument('--appimage-runtime', type=Path)
     args = ap.parse_args()
@@ -290,10 +332,10 @@ else: gui(b)
             metadata['sdl3_sha256'] = hashlib.sha256(args.sdl3_lib.read_bytes()).hexdigest()
         elif 'libSDL2' in needed:
             metadata['sdl2'] = 'system library'
-        # libepoxy and libpng ship beside the player too (RUNPATH $ORIGIN), so only the GPU driver comes
+        # libepoxy, libpng and libcrypto ship beside the player too (RUNPATH $ORIGIN), so only the GPU driver comes
         # from the system.
         out = subprocess.check_output(['ldd', str(source / 'native/build-linux/nhl_hitz_2003_recomp')], text=True)
-        for name, target in re.findall(r'^\s*(libepoxy\.so\.\d+|libpng16\.so\.\d+) => (/\S+)', out, re.M):
+        for name, target in re.findall(r'^\s*(libepoxy\.so\.\d+|libpng16\.so\.\d+|libcrypto\.so\.\d+) => (/\S+)', out, re.M):
             shutil.copy2(Path(target).resolve(), binary.parent / name)
         if 'libepoxy' in needed and not (binary.parent / 'libepoxy.so.0').is_file():
             raise SystemExit('libepoxy.so.0 not found on the build machine')
@@ -316,7 +358,7 @@ else: gui(b)
         shutil.copyfile(icon, player / 'icon.png')
         shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', player / 'menu_shortcuts.py')
         (player / 'install-shortcuts.py').write_text('#!/usr/bin/env python3\nfrom menu_shortcuts import main\nmain()\n')
-        (player / 'play.sh').write_text(PLAY)
+        (player / 'play.sh').write_text(PLAY.replace('@VERSION@', args.version))
         (player / 'settings.sh').write_text('#!/bin/sh\nROOT=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)\nexec python3 "$ROOT/nhl_config.py"\n')
         for name in ('play.sh', 'settings.sh', 'install-shortcuts.py'):
             (player / name).chmod(0o755)
@@ -333,6 +375,9 @@ else: gui(b)
         if (binary.parent / 'libSDL3.so.0').is_file() and sdl3_license.is_file():
             (player / 'LICENSES').mkdir(exist_ok=True)
             shutil.copyfile(sdl3_license, player / 'LICENSES' / 'SDL3-LICENSE.txt')
+        smaa_license = project / 'native/src/smaa/LICENSE.txt'      # its shader and tables are built in
+        (player / 'LICENSES').mkdir(exist_ok=True)
+        shutil.copyfile(smaa_license, player / 'LICENSES' / 'SMAA-LICENSE.txt')
         if (source / 'native/third_party/xxhash.h').is_file():
             licenses = player / 'LICENSES'
             licenses.mkdir(exist_ok=True)
@@ -347,7 +392,7 @@ downloading it. Otherwise Setup downloads it with resume support.
 
 To play, open the AppImage in the install folder (or use the menu entry); --settings opens the settings.
 F1 opens in-game settings.
-Requires x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver. Nothing else needs installing:
+Requires x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36 and later) and an OpenGL 3.3 driver. Nothing else needs installing:
 SDL3, libepoxy, libpng, Python with Tk (for Setup and Settings) and 7-Zip (for the texture pack) are included.
 Controllers: Xbox, PlayStation, Switch and most other pads work (SDL3). If Steam is running with Steam Input
 on, it can take the pad away from the game: turn Steam Input off for that controller, or close Steam.
@@ -357,7 +402,7 @@ Portable: everything the game writes (saves, settings, keymap, logs, caches, the
 "data" folder inside the install folder. Copy or delete the install folder as one piece. Files that
 older versions kept in ~/.local/share/nhlhitz2003 are moved there on the first start (the newer copy of a
 file wins; an older duplicate goes to data/old-folder-backup).
-Play log: data/logs/play.log. Shader prewarm: data/cache.
+Log: data/logs/play.log (earlier launches: play-<date>.log beside it). Shader prewarm: data/cache.
 Default fresh settings: 1x, fullscreen, 4:3, 60 FPS, enhancements off.
 Enable hi-res in settings.sh or F1 with render scale 2x or greater.
 There is no uninstaller: delete the install folder to remove the game. If you made menu entries, delete the
@@ -370,13 +415,13 @@ Run Setup as your normal desktop user, without sudo.
             readme = player / 'README-LINUX.txt'
             readme.write_text(readme.read_text().replace(
                 f'Install: sh NHLHitz2003-Setup-{version}-x86_64.run',
-                f'Run: chmod +x NHLHitz2003-{version}-Standalone.AppImage\n'
-                f'     ./NHLHitz2003-{version}-Standalone.AppImage\n'
+                f'Run: chmod +x NHLHitz2003-{version}-Linux-x64.AppImage\n'
+                f'     ./NHLHitz2003-{version}-Linux-x64.AppImage\n'
                 'Opened from an installed game folder it plays; anywhere else it opens Setup.\n'
                 'Use --setup to repair or update an installation.\n'
-                'RecompLauncher users use the .tar.gz release asset.'))
+                'RecompLauncher installs, updates and starts this AppImage by itself.'))
             artifact = package_appimage(root, output, version, args.appimagetool.resolve(),
-                                        args.appimage_runtime.resolve(), project)
+                                        args.appimage_runtime.resolve(), project, args.sevenzip.resolve())
         else:
             artifact = output / f'NHLHitz2003-Setup-{version}-x86_64.run'
             with artifact.open('wb') as target:

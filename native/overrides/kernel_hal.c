@@ -1256,6 +1256,8 @@ NTSTATUS __stdcall xbox_KeRestoreFloatingPointState(PVOID FloatingPointState)
 /* Debug kit (native/src/hitz_debug.c): say why the process ends before it does. */
 extern void xrdbg_note_exit(const char *why);
 #define HITZ_NOTE_EXIT(w) xrdbg_note_exit(w)
+#elif defined(HITZ_PLAYER_BUILD)
+#define HITZ_NOTE_EXIT(w) fprintf(stderr, "[EXIT] %s\n", w)      /* the player's log, player_log.c */
 #else
 #define HITZ_NOTE_EXIT(w) ((void)0)
 #endif

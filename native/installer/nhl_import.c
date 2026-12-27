@@ -3,7 +3,9 @@
  *   nhl_import <source> <dest_dir>
  *   nhl_import --check <source>    (validate without writing)
  *   nhl_import --verify <folder>   (validate an existing extraction)
- *   nhl_import --prepare <source> <dest_dir>  (RecompLauncher setup)
+ *   nhl_import --prepare [--game=<source>] <dest_dir>  (RecompLauncher setup; also --prepare <source> <dest_dir>)
+ *     Without a source it only checks the game files already in dest_dir: the launcher runs the step again after
+ *     every update, when the player's disc image may be gone.
  *
  * <source> is an Xbox disc image (.iso: a full Redump image or a plain XISO) or a
  * folder holding the game's files (the disc's root, with default.xbe). Only the files
@@ -372,6 +374,42 @@ static void remove_stage(const WCHAR *stage)
     RemoveDirectoryW(stage);
 }
 
+/* RecompLauncher ends a cancelled setup by killing it, so clean up what an earlier run left: its half-made
+ * folders, and a finished set of game files that was only moved aside (it comes back when <dest> is missing). */
+static void remove_leftovers(const WCHAR *dest)
+{
+    WCHAR pattern[MAX_PATH],path[MAX_PATH],*name;
+    WIN32_FIND_DATAW fd;
+    HANDLE h;
+    size_t folder;
+    if(swprintf_s(pattern,MAX_PATH,L"%s.hitz-stage-*",dest)<0||(name=wcsrchr(pattern,L'\\'))==NULL)return;
+    folder=(size_t)(name-pattern)+1;
+    h=FindFirstFileW(pattern,&fd);
+    if(h==INVALID_HANDLE_VALUE)return;
+    do{
+        size_t n=wcslen(fd.cFileName);
+        if(!(fd.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)||(fd.dwFileAttributes&FILE_ATTRIBUTE_REPARSE_POINT))continue;
+        if(swprintf_s(path,MAX_PATH,L"%.*s%s",(int)folder,pattern,fd.cFileName)<0)continue;
+        if(n>7&&!wcscmp(fd.cFileName+n-7,L".backup")){
+            if(GetFileAttributesW(dest)==INVALID_FILE_ATTRIBUTES)MoveFileW(path,dest);
+            continue;               /* otherwise the player's: older game files, kept as before */
+        }
+        remove_stage(path);
+    }while(FindNextFileW(h,&fd));
+    FindClose(h);
+}
+
+/* The player's copy was refused: Easy Setup goes back to that row and shows the reason. */
+static void refuse_copy(int result)
+{
+    const char *why=result==2?"The disc image or folder could not be opened."
+                   :result==3?"That file is not an Xbox disc image."
+                   :result==4?"That is not the supported game. Choose NHL Hitz 20-03 for Xbox, USA version."
+                   :result==5?"The disc image is damaged or incomplete.":NULL;
+    if(why)printf("wrong-input game %s\n",why);
+    fflush(stdout);
+}
+
 static int sdk_prepare(const WCHAR *source,const WCHAR *destination)
 {
     WCHAR dest[MAX_PATH],stage[MAX_PATH],backup[MAX_PATH],lock_path[MAX_PATH],probe[MAX_PATH];
@@ -389,17 +427,25 @@ static int sdk_prepare(const WCHAR *source,const WCHAR *destination)
     g_sdk=1;
     puts("progress 0.02 Checking your Xbox game source");
     fflush(stdout);
+    remove_leftovers(dest);
     attr=GetFileAttributesW(dest);
     if(attr!=INVALID_FILE_ATTRIBUTES){
         if(!(attr&FILE_ATTRIBUTE_DIRECTORY)||(attr&FILE_ATTRIBUTE_REPARSE_POINT))goto done;
         if(GetFileAttributesW(probe)!=INVALID_FILE_ATTRIBUTES && run_import(dest,NULL)==0){
-            result=run_import(source,NULL);
-            if(!result)puts("progress 1 Keeping the verified game files");
+            result=source?run_import(source,NULL):0;
+            if(!result)puts("progress 1 Already built");
+            else refuse_copy(result);
             goto done;
         }
     }
+    if(!source){
+        puts("The game files are missing or damaged. Choose your NHL Hitz 20-03 disc image again.");
+        result=2;
+        goto done;
+    }
     if(!CreateDirectoryW(stage,NULL))goto done;
     result=run_import(source,stage);
+    if(result)refuse_copy(result);
     if(!result){
         result=6;
         if(attr!=INVALID_FILE_ATTRIBUTES){
@@ -422,11 +468,13 @@ done:
 
 int wmain(int argc,wchar_t **argv)
 {
-    if(argc==4&&!wcscmp(argv[1],L"--prepare"))return sdk_prepare(argv[2],argv[3]);
+    if(argc==4&&!wcscmp(argv[1],L"--prepare"))
+        return sdk_prepare(wcsncmp(argv[2],L"--game=",7)?argv[2]:argv[2]+7,argv[3]);
+    if(argc==3&&!wcscmp(argv[1],L"--prepare"))return sdk_prepare(NULL,argv[2]);
     if(argc==3){
         if(!wcscmp(argv[1],L"--check")||!wcscmp(argv[1],L"--verify"))return run_import(argv[2],NULL);
         return run_import(argv[1],argv[2]);
     }
-    puts("usage: nhl_import <iso or folder> <destination> | --check <source> | --verify <folder> | --prepare <source> <destination>");
+    puts("usage: nhl_import <iso or folder> <destination> | --check <source> | --verify <folder> | --prepare [--game=<source>] <destination>");
     return 2;
 }

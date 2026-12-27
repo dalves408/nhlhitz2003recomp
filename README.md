@@ -12,9 +12,9 @@ Get the appropriate package from the [1.0.4 release](https://github.com/dalves40
 | How you play | Download |
 | --- | --- |
 | Windows standalone | `NHLHitz2003-Setup-1.0.4.exe` |
-| Linux standalone | `NHLHitz2003-1.0.4-Standalone.AppImage` |
+| Linux | `NHLHitz2003-1.0.4-Linux-x64.AppImage` |
 | RecompLauncher on Windows | `NHLHitz2003-1.0.4-Windows-x64.zip` |
-| RecompLauncher on Linux | `NHLHitz2003-1.0.4-Linux-x64.tar.gz` |
+| RecompLauncher on Linux | the same AppImage (the launcher picks it; the `.tar.gz` holds a copy) |
 
 Version **1.0.4** (one version number for Windows and Linux):
 
@@ -22,10 +22,13 @@ Version **1.0.4** (one version number for Windows and Linux):
   can be plugged in while the game runs, and rumble. Every pad is read through SDL3 on both platforms
   (`SDL3.dll` is installed beside the game on Windows; the Linux AppImage includes it).
   Hold Back (Share) and press Start (Options) to open the settings menu, like F1.
+- **Up to four controllers.** Each pad you connect gets its own port in the game; 1.0.3 only had port 1.
+- **Logs.** Every launch writes `data\logs\play.log`; the nine before it are kept with their dates, and a crash adds
+  a small `.dmp` file. When you report a problem, attach the newest files from that folder.
 - **VSync on by default** for new installs: without it a fast camera pan judders. A setting you already chose
   is kept.
-- **Portable.** Everything is in the install folder: saves, settings, the keymap and caches are in its `data`
-  folder. There is no uninstaller and no entry in Windows' Installed Apps; delete the folder to remove the game.
+- **Portable.** Everything is in the install folder: saves, settings, the keymap, logs and caches are in its
+  `data` folder. There is no uninstaller and no entry in Windows' Installed Apps; delete the folder to remove the game.
   The first time 1.0.4 starts, saves and settings an older version kept in `%LOCALAPPDATA%\NHLHitz2003` (Linux:
   `~/.local/share/nhlhitz2003`) are moved into `data`. When a file is in both places the newer copy wins and the
   older one goes to `data\old-appdata-backup` (Linux: `data/old-folder-backup`); nothing is deleted. If the
@@ -107,7 +110,8 @@ cd native
 ```
 
 Or double-click `play.bat`, which builds and launches. `play-debug.bat` builds the debug flavor
-(`-DHITZ_DEBUGKIT=ON`), which writes crash, hang and mark dumps to `%LOCALAPPDATA%\NHLHitz2003\debug`.
+(`-DHITZ_DEBUGKIT=ON`), which writes crash, hang and mark dumps to `data\debug`
+beside the program.
 
 Windows builds use `nhl_hitz_2003.exe` for normal play and `nhl_hitz_2003-db.exe`
 for the debug kit. Debug banners show the configured version and stay inside

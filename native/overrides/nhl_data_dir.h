@@ -4,12 +4,17 @@
  * (<install folder>\data): SaveData, settings.ini, keymap.ini, shadercache,
  * texture_pack (the player's own) and the texture download cache. Nothing the
  * released game writes goes to %LOCALAPPDATA%, so the install folder can be
- * copied, moved or deleted as one piece. (Debug builds only: the xrdbg kit keeps
- * its logs and dumps in %LOCALAPPDATA%\NHLHitz2003\debug, the kit's own place.)
+ * copied, moved or deleted as one piece. The log of each launch is in data\logs
+ * (player_log.c); a debug build's logs and dumps are in data\debug.
  *
  * If that folder cannot be written (an install under Program Files, a
  * read-only drive), the old place, %LOCALAPPDATA%\NHLHitz2003, is used instead,
  * as in versions before 1.0.4.
+ *
+ * Started by RecompLauncher (its Windows ZIP, not Setup), the launcher says where:
+ * RECOMPLAUNCHER_DATA, <game folder>\recompdata. Everything goes there, caches in
+ * its "cache" folder, and nothing is moved in from older places: the launcher's own
+ * save backups carry the saves over.
  *
  * NHL_DATA_DIR (an environment variable holding a full path) overrides the
  * choice; it is for testing.
@@ -124,7 +129,7 @@ static void nhl_dd_merge(const char *src, const char *dst, const char *backup)
 
 /* Once per data folder: move what the game kept in %LOCALAPPDATA%\NHLHitz2003 (saves, settings, keymap, the
  * player's own texture pack) into `data`. The shader cache and the texture download cache are left behind:
- * the first is rebuilt, the second is only a download cache. Debug logs stay where the xrdbg kit writes them. */
+ * the first is rebuilt, the second is only a download cache. Old debug logs stay there too. */
 static void nhl_migrate_appdata(const char *data)
 {
     static const char *const items[] = { "SaveData", "settings.ini", "keymap.ini", "texture_pack" };
@@ -167,6 +172,15 @@ static void nhl_migrate_appdata(const char *data)
     if (f) { fputs("Saves and settings were moved here from %LOCALAPPDATA%\\NHLHitz2003.\n", f); fclose(f); }
 }
 
+/* RecompLauncher's data folder for this game; 0 when it did not start us. */
+static int nhl_launcher_data(char *out, size_t n)
+{
+    DWORD len = GetEnvironmentVariableA("RECOMPLAUNCHER_DATA", out, (DWORD)n);
+    if (!len || len >= n) return 0;
+    while (len > 3 && (out[len - 1] == '\\' || out[len - 1] == '/')) out[--len] = 0;
+    return 1;
+}
+
 /* The data folder, without a trailing backslash; created if needed. Returns 0 only when no folder can be had. */
 static int nhl_data_dir(char *out, size_t n)
 {
@@ -175,7 +189,8 @@ static int nhl_data_dir(char *out, size_t n)
     char exe[MAX_PATH], *sl, env[MAX_PATH];
     if (have) { snprintf(out, n, "%s", cached); return 1; }
 
-    if (GetEnvironmentVariableA("NHL_DATA_DIR", env, sizeof env) && env[0]) {
+    if ((GetEnvironmentVariableA("NHL_DATA_DIR", env, sizeof env) && env[0]) ||
+        nhl_launcher_data(env, sizeof env)) {
         nhl_dd_mkdirs(env);
         snprintf(cached, sizeof cached, "%s", env);
         have = 1;
@@ -212,6 +227,17 @@ static int nhl_data_path(char *out, size_t n, const char *name)
     char d[MAX_PATH];
     if (!nhl_data_dir(d, sizeof d)) return 0;
     return snprintf(out, n, "%s\\%s", d, name) < (int)n;
+}
+
+/* The compiled-shader cache: data\shadercache, or cache\shadercache in RecompLauncher's data folder (it
+ * leaves "cache" out of its save backups). */
+static int nhl_shader_cache_dir(char *out, size_t n)
+{
+    char probe[MAX_PATH], cache[MAX_PATH];
+    if (!nhl_launcher_data(probe, sizeof probe)) return nhl_data_path(out, n, "shadercache");
+    if (!nhl_data_path(cache, sizeof cache, "cache")) return 0;
+    CreateDirectoryA(cache, NULL);
+    return snprintf(out, n, "%s\\shadercache", cache) < (int)n;
 }
 
 #endif /* NHL_DATA_DIR_H */

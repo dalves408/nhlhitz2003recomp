@@ -90,6 +90,14 @@ Source: "{#BuildDir}\config.exe"; DestDir: "{app}"; Flags: ignoreversion
 #if FileExists(BuildDir + "\SDL3.dll")
 Source: "{#BuildDir}\SDL3.dll"; DestDir: "{app}"; Flags: ignoreversion
 #endif
+; third-party licenses (the same files go into the RecompLauncher ZIP: scripts/build_installer.py LICENSE_FILES)
+Source: "licenses\THIRD-PARTY.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion
+Source: "licenses\xxHash-LICENSE.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion
+Source: "..\third_party\SDL3-3.4.20\LICENSE.txt"; DestDir: "{app}\LICENSES"; DestName: "SDL3-LICENSE.txt"; Flags: ignoreversion
+Source: "..\src\smaa\LICENSE.txt"; DestDir: "{app}\LICENSES"; DestName: "SMAA-LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\tools\xboxrecomp\LICENSE"; DestDir: "{app}\LICENSES"; DestName: "xboxrecomp-LICENSE.txt"; Flags: ignoreversion
+Source: "..\..\tools\xboxrecomp\NOTICE"; DestDir: "{app}\LICENSES"; DestName: "xboxrecomp-NOTICE.txt"; Flags: ignoreversion
+Source: "..\..\tools\xboxrecomp\LICENSES\LGPL-2.1.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion
 ; the import tool only runs during setup; it is not installed
 Source: "{#BuildDir}\nhl_import.exe"; Flags: dontcopy
 Source: "{#BuildDir}\nhl_texture_download.exe"; Flags: dontcopy

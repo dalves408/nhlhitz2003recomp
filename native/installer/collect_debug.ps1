@@ -5,7 +5,8 @@ $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms
 $quiet = [bool]$env:NHL_COLLECT_QUIET   # developer use: no dialogs
 function Say($text, $icon) { if ($quiet) { Write-Output $text } else { [System.Windows.Forms.MessageBox]::Show($text, 'NHL Hitz 20-03 debug', 'OK', $icon) | Out-Null } }
-$base = Join-Path $env:LOCALAPPDATA 'NHLHitz2003'
+$base = Join-Path $PSScriptRoot 'data'   # the game's own folder; %LOCALAPPDATA% when that one cannot be written
+if (-not (Test-Path (Join-Path $base 'debug'))) { $base = Join-Path $env:LOCALAPPDATA 'NHLHitz2003' }
 $dbg = Join-Path $base 'debug'
 $stamp = Get-Date -Format 'yyyyMMdd_HHmmss'
 $tempRoot = [IO.Path]::GetFullPath($env:TEMP).TrimEnd('\') + '\'

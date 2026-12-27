@@ -19,8 +19,9 @@ ROOT = Path(__file__).resolve().parent
 
 
 def data_folder(destination):
-    """The portable data folder: saves, settings, logs and the download cache live in <install folder>/data."""
-    return Path(destination) / 'data'
+    """The portable data folder: saves, settings, logs and the download cache live in <install folder>/data. Under
+    RecompLauncher that is the folder the launcher names, which holds the game files too."""
+    return Path(os.environ.get('RECOMPLAUNCHER_DATA') or Path(destination) / 'data')
 
 
 def ensure_settings(destination, data=None):
@@ -31,7 +32,8 @@ def ensure_settings(destination, data=None):
     # Settings from an older version are still in ~/.local/share/nhlhitz2003; play.sh moves them here on the first
     # start, so a fresh default must not be written first (it would look newer and win).
     old = data_home() / 'nhlhitz2003' / 'settings.ini'
-    if old.is_file() and not (user_data / '.moved-from-old-folder').exists():
+    if (old.is_file() and not (user_data / '.moved-from-old-folder').exists() and
+            not os.environ.get('RECOMPLAUNCHER_DATA')):
         return
     try:
         with (user_data / 'settings.ini').open('x') as output:

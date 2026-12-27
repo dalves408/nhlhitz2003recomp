@@ -1,9 +1,15 @@
-"""Generate the RecompLauncher manifest for a platform release."""
+"""Generate the RecompLauncher manifest for a platform release.
+
+The rules: https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS.md . What the game writes goes to
+{data} (<install>/recompdata, RECOMPLAUNCHER_DATA). On Linux the launcher unpacks the AppImage and starts its AppRun,
+so the game files go to {data} as well; on Windows they stay in <install>/game_files, where earlier versions put them.
+The setup step runs again after every update and must then finish without the player's disc image (keeps_copy)."""
 
 
 def manifest(platform):
     linux = platform == 'linux'
-    data = '{install}/data'  # portable on both platforms: <install folder>/data, nothing in AppData or ~/.local
+    data = '{data}'
+    game_files = data + '/game_files' if linux else '{install}/game_files'
 
     def setting(identifier, label, key, choices, default, help_text=None):
         row = {
@@ -36,17 +42,25 @@ def manifest(platform):
         'format': 1,
         'name': 'NHL Hitz 20-03',
         'repo': 'dalves408/nhlhitz2003recomp',
-        'game': {'kind': 'iso_or_folder', 'label': 'Your NHL Hitz 20-03 Xbox USA disc image or extracted game folder',
-                 'check': {'file': 'default.xbe', 'xdvdfs': 'default.xbe'}},
+        'inputs': [{'id': 'game', 'role': 'game',
+                    'label': 'Your NHL Hitz 20-03 Xbox disc image (.iso, USA) or the extracted game folder',
+                    'help': 'Only the USA version works. A folder is the one that holds default.xbe.',
+                    'formats': [{'type': 'file'}, {'type': 'folder'}],
+                    'check': {'file': 'default.xbe', 'xdvdfs': 'default.xbe'}}],
         'start': {'program': ['NHLHitz2003.AppImage' if linux else 'nhl_hitz_2003.exe'],
-                  'args': ['--play'] if linux else []},
+                  'args': ['--play'] if linux else [], 'opens': 'game'},
         'prepare': {'program': ['NHLHitz2003.AppImage' if linux else 'nhl_import.exe'],
-                    'args': ['--prepare', '--game', '{game}'] if linux else ['--prepare', '{game}', '{install}/game_files'],
-                    'label': 'Verify and import NHL Hitz 20-03 game files', 'timeout': 900},
+                    'args': ['--prepare', '--game={input:game}'] + ([] if linux else [game_files]),
+                    'label': 'Verify and import NHL Hitz 20-03 game files',
+                    'done': [game_files + '/default.xbe'], 'keeps_copy': True},
         'config': [{'format': 'ini', 'file': [{'path': data + '/settings.ini'}],
                     'new': {'display/stretch': '0',
                             **{key: value for option in settings for key, value in option['defaults'].items()}}}],
         'settings': settings,
         'saves': [data + '/SaveData'],
+        'folders': {'game': [{'path': game_files}], 'logs': [{'path': data + '/logs'}]},
+        'system': {'linux': {'glibc': '2.35', 'graphics': {'opengl': '3.3'}},
+                   'windows': {'version': '10', 'graphics': {'d3d11': '11'}}},
+        'actions': [{'id': 'logs', 'label': 'Open Logs Folder', 'open': 'logs'}],
         'looks': {'graphics': 'opengl' if linux else 'd3d11', 'lines': 480},
     }

@@ -81,7 +81,8 @@ endfunction()
 hitz_linux_overrides(platform win32_compat.c)
 target_include_directories(platform PRIVATE "${XBOXRECOMP_DIR}/src/platform")
 hitz_linux_overrides(xbox_kernel nv2a_pb_exec.c nv2a_pb_scan.c nv2a_vsh_interp.c
-    nv2a_combiner.c kernel_bridge.c kernel_hal.c xbox_memory_layout.c kernel_path.c kernel_file.c)
+    nv2a_combiner.c kernel_bridge.c kernel_hal.c xbox_memory_layout.c kernel_path.c kernel_file.c
+    kernel_thunks.c)      # no xbox_kernel.log beside the player
 hitz_linux_overrides(host_time host_time.c)
 hitz_linux_overrides(xbox_apu apu_vp.c)
 target_include_directories(xbox_apu PRIVATE "${XBOXRECOMP_DIR}/src/apu")

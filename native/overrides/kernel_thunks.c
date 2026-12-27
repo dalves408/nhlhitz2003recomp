@@ -332,8 +332,9 @@ ULONG_PTR xbox_resolve_ordinal(ULONG ordinal)
     case 164: return (ULONG_PTR)&xbox_LaunchDataPage;
 
     default:
-        xbox_log(XBOX_LOG_ERROR, XBOX_LOG_THUNK,
-            "Unresolved kernel ordinal %u", ordinal);
+        if (ordinal)            /* 0 is an empty slot, not an import */
+            xbox_log(XBOX_LOG_ERROR, XBOX_LOG_THUNK,
+                "Unresolved kernel ordinal %u", ordinal);
         return 0;
     }
 }
@@ -403,7 +404,7 @@ void xbox_kernel_init(void)
     g_log_cs_init = TRUE;
 
     /* Try to open log file, fall back to stderr */
-#ifndef NHL_RELEASE
+#if !defined(NHL_RELEASE) && !defined(__linux__)  /* Linux: stderr, which is data/logs/play.log */
     g_log_file = fopen("xbox_kernel.log", "w");
 #endif
 

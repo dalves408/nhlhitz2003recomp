@@ -30,6 +30,28 @@ game. On Linux the AppImage's Setup, Settings and F1 menu use the same art and c
   connected pad moves into port 1. `RECOMP_USB_HOTPLUG=0` or a fixed `RECOMP_USB_PADS` restores the old behaviour.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
 
+- This answers the 1.0.3 report "only one controller works" (Xbox, DualSense and Steam controllers tried): 1.0.3
+  gave the game a single controller port, whatever was plugged in.
+- Slow starts: the game's controllers (and the keyboard, which shares port 1) are given 120 s to start instead of
+  6 s, so a slow first start no longer leaves the game without any input.
+
+**Every launch keeps a log (Windows).** 1.0.0-1.0.3 for Windows wrote none. `data\logs\play.log` is the latest
+launch, as on Linux; earlier ones are kept as `play-<date>-<time>.log` (the newest 9). It starts with the version,
+Windows, CPU, memory and settings, notes controllers and why the game closed, and stops at 32 MB. A crash adds a
+`[CRASH]` block and a small `crash-<date>-<time>.dmp` beside it (no save data or game files in it). Nothing is sent
+anywhere. Debug builds keep their logs and dumps in `data\debug`, no longer in `%LOCALAPPDATA%`.
+
+**RecompLauncher's new SDK rules**
+- Everything the game writes under the launcher goes to its data folder (`<install>/recompdata`): saves, settings,
+  logs, caches, and on Linux the game files. The launcher's save backups and cloud saves bring earlier saves over;
+  settings start from the defaults once, and on Linux Easy Setup asks for the disc image once more.
+- Linux: the launcher now unpacks the AppImage and runs it as a plain folder. 1.0.3 did not know that way of
+  starting and kept its files in the home folder, outside the launcher's. The manifest is now inside the
+  AppImage as well.
+- The setup step finishes without the disc image when the game files are already there (it runs after every
+  update), says what is wrong with a refused copy, and clears up after a cancelled setup.
+- Big Picture mode always starts full screen; the game's page has an Open Logs Folder button.
+
 **SMAA Ultra replaces MSAA** (Windows and Linux): the "Anti-aliasing" choice of Off/2x/4x/8x MSAA in Settings,
 the F1 menu and RecompLauncher is now one **SMAA Ultra** switch, On or Off (Off for new installs). SMAA smooths
 jagged edges after the picture is drawn, at the Render Scale's size and before it is fitted to the window, so it
@@ -51,7 +73,7 @@ that already exists is left alone, so players who turned VSync off keep their ch
 - On the first start, saves and settings from `%LOCALAPPDATA%\NHLHitz2003` (Linux: `~/.local/share/nhlhitz2003`)
   are moved into `data`. A file in both places keeps the newer copy; the older one goes to
   `data\old-appdata-backup` (Linux: `data/old-folder-backup`). Nothing is deleted. The shader cache and download
-  cache stay behind; debug-build logs stay where the xrdbg kit writes them.
+  cache stay behind, and so do old debug-build logs.
 - If the install folder cannot be written (for example under Program Files), Windows falls back to
   `%LOCALAPPDATA%\NHLHitz2003` as before.
 - Linux: `uninstall.py` is no longer packaged; the AppImage keeps only `.nhlhitz2003-folder` beside itself.
@@ -82,14 +104,15 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `fcd0f29a7a4685ea6466c63729fc9e94c895763320a8891112d4364da0898543` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `55d01a3b18fc1fd95425a912a154b00ba63784972b7b8697bf1707c0bcc187f9` |
-| `NHLHitz2003-1.0.4-Standalone.AppImage` | `40a08403bab84a70d583d5f1b9195bc4be38e86553b3256626341dc36f324800` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `fa083cc9f2b14b6616a3084f1c05f1ec746d00f4b4f6861decf7d9cc1e7828c5` |
+| `NHLHitz2003-Setup-1.0.4.exe` | `7f54367992c847243062a555d2b7e403863e4a78a73cc67db51815a3561af2ed` |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | `be835365a12ab9cb537e00aa6f8a70224a7d5811776dff32fc872dd01e1a57e1` |
+| `NHLHitz2003-1.0.4-Linux-x64.AppImage` | `3a6b21b861e720bfefd7d03df1c53d00833a84f28ab508b19c6952fe7c9cd47c` |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `b810d10d464d759134d46f06863b4806675a1718744b353f1d16e126dad52155` |
 
-Linux is two files: the AppImage, and the tar.gz for RecompLauncher (the same AppImage plus `recomplauncher.json`).
-The AppImage runs on its own: it needs x86-64 Linux with glibc 2.38 or newer and an OpenGL 3.3 driver, nothing
-else. Python 3.12 with Tk (for Setup and Settings), SDL3 3.4.20, libepoxy, libpng and 7-Zip (for the texture
+Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json`.
+The AppImage runs on its own: it needs x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36,
+SteamOS 3.5 and later; 1.0.3 needed 2.38) and an OpenGL 3.3 driver, nothing
+else. Python 3.12 with Tk (for Setup and Settings), SDL3 3.4.20, libepoxy, libpng, libcrypto and 7-Zip (for the texture
 pack) are inside, with their licenses. 1.0.3 needed the system's Python and Tk, and Setup stopped with
 "No module named 'tkinter'" where `python3-tk` was not installed.
 
@@ -104,11 +127,12 @@ removes the scripts and other program files an older Setup left (only files stil
   `[GL-FATAL] read fragment shader` on every other PC. It now finds them beside itself (`HITZ_SHADER_DIR` still
   overrides).
 
-**RecompLauncher on Linux:** the launcher unpacks the tar.gz into its own folder and runs
-`NHLHitz2003.AppImage --prepare --game <disc>` to import the game into the AppImage's game folder. When the AppImage runs from a folder that has
-`recomplauncher.json` beside it, saves, settings and logs go to that folder's `data` (where the manifest points,
-`{install}/data`); everywhere else they go to `<game folder>/data`. An update through the launcher needs no
-re-import.
+**RecompLauncher on Linux:** the launcher unpacks the AppImage into its own folder, runs `--prepare --game=<disc>` to
+import the game into its data folder and starts it with `--play`. Everywhere else saves, settings and logs go to
+`<game folder>/data`.
+
+**Licenses:** Windows Setup and the ZIP now install a `LICENSES` folder (SDL3, SMAA, xxHash, xboxrecomp), as the
+AppImage already had.
 
 Setup is unsigned: Windows SmartScreen may stop it; choose **More info**, then **Run anyway**.
 
@@ -147,14 +171,27 @@ Done on the build PC:
   Exhibition game sent a full-strength pulse to pad 1, and turning Vibration on under Options > Controllers sent the
   test pulse to pad 1. The game's per-pad vibration flag was on from the start.
 
+Added 2026-12-27, with the packages listed above or the same source:
+- Windows release player: a normal close and a forced crash each leave their log (about 880 lines for 35 s) in the
+  data folder, the crash with its `[CRASH]` block and `.dmp`; old saves and settings from a fake `%LOCALAPPDATA%` moved in.
+  The debug build keeps everything in `data\debug`.
+- As the launcher starts it (its environment variables, not the launcher app itself), Windows player and Linux
+  AppImage: setup step, setup step again without the disc, a wrong disc, then Play. Everything went to `recompdata`;
+  on Linux (Nobara 44, a Dell E6440) no program file was added or changed.
+- Two controllers: on Windows with two simulated SDL pads (developer build) the team screen shows User 1 and User 2.
+  On Nobara with two simulated Xbox 360 pads (AppImage), player 1 picked the away team, player 2 the home team, and both
+  went to Ready.
+- The Linux build runs on that PC's real graphics driver with SMAA on; 1.0.4 is built on Ubuntu 22.04 and needs
+  nothing newer than glibc 2.35.
+
 Not yet tested (needs real hardware or a test PC):
 - An Xbox pad and a PlayStation pad on Windows: menus, rumble, unplug/replug, F1 and Back+Start.
   Open from the first test (XInput + SDL build): no rumble felt from a PlayStation 4 pad until Vibration was
   turned off and on again, and none at all from an Xbox pad. The game sends the rumble (see above); the
   controller layer is now SDL3 only, so retest both pads with this build (the debug Setup logs every rumble).
-- A pad on Linux; a native Linux GPU (WSL used software rendering).
+- Real pads on Linux, and two or more real pads on either system.
 - Fresh install and update-over-1.0.3 with the new Setup on a test PC: no Installed Apps entry, the old entry
   removed, saves moved.
-- The Linux packages in the real RecompLauncher app and on a non-WSL distribution.
+- The packages in the real RecompLauncher app.
 - When the Linux SDL3 player was stopped by `timeout` after 30 s it dumped core once; under gdb the same stop
   exited cleanly. Check a normal window close on real Linux.

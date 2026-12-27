@@ -11,6 +11,17 @@ import zipfile
 
 from recomplauncher_manifest import manifest
 
+# Third-party licenses in the Windows ZIP (repository path, name in LICENSES/); Setup installs the same files.
+LICENSE_FILES = [
+    ('native/installer/licenses/THIRD-PARTY.txt', 'THIRD-PARTY.txt'),
+    ('native/installer/licenses/xxHash-LICENSE.txt', 'xxHash-LICENSE.txt'),
+    ('native/third_party/SDL3-3.4.20/LICENSE.txt', 'SDL3-LICENSE.txt'),
+    ('native/src/smaa/LICENSE.txt', 'SMAA-LICENSE.txt'),
+    ('tools/xboxrecomp/LICENSE', 'xboxrecomp-LICENSE.txt'),
+    ('tools/xboxrecomp/NOTICE', 'xboxrecomp-NOTICE.txt'),
+    ('tools/xboxrecomp/LICENSES/LGPL-2.1.txt', 'LGPL-2.1.txt'),
+]
+
 ROOT = Path(__file__).resolve().parents[1]
 
 
@@ -63,6 +74,8 @@ def main():
     digest = hashlib.sha256(output.read_bytes()).hexdigest()
     output.with_suffix('.exe.sha256').write_text(f'{digest}  {output.name}\n')
     print(f'Installer: {output}\nSHA-256: {digest}')
+    if not args.debug:      # names the addresses in players' crash logs; not published
+        shutil.copy2(build / 'Release/nhl_hitz_2003.map', output.with_suffix('.map'))
     if args.sdk:
         archive = output.parent / f'NHLHitz2003-{args.version}{suffix}-Windows-x64.zip'
         with zipfile.ZipFile(archive, 'w', compression=zipfile.ZIP_DEFLATED) as package:
@@ -70,6 +83,8 @@ def main():
                 package.write(build / 'Release' / name, name)
             if (build / 'Release' / 'SDL3.dll').exists():   # non-Xbox controllers (64-bit build with NHL_SDL3)
                 package.write(build / 'Release' / 'SDL3.dll', 'SDL3.dll')
+            for source, name in LICENSE_FILES:
+                package.write(ROOT / source, 'LICENSES/' + name)
             package.writestr('recomplauncher.json', json.dumps(manifest('windows'), indent=2) + '\n')
         digest = hashlib.sha256(archive.read_bytes()).hexdigest()
         archive.with_suffix('.zip.sha256').write_text(f'{digest}  {archive.name}\n')

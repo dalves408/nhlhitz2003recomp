@@ -89,6 +89,9 @@ extern ptrdiff_t g_xbox_mem_offset;
 #define YOUR_GAME_ENTRY_POINT   0x001C5F4E  /* XBE entry point VA */
 #ifdef NHL_RELEASE
 #include "nhl_data_dir.h"
+#ifdef HITZ_PLAYER_BUILD
+#include "player_log.h"
+#endif
 #define YOUR_GAME_XBE_PATH      "game_files\\default.xbe"
 #define YOUR_GAME_DIR           "game_files"
 static char s_player_save_dir[MAX_PATH];
@@ -119,8 +122,11 @@ static int player_init(void)
     /* Portable layout: everything the game writes is in <install folder>\data (nhl_data_dir.h);
        %LOCALAPPDATA%\NHLHitz2003 only when that folder cannot be written. */
     if(!nhl_data_dir(base,sizeof base)||strlen(base)>MAX_PATH-64)return 0;
+#ifdef HITZ_PLAYER_BUILD
+    player_log_start(base);            /* <data>\logs; nothing printed before this is kept */
+#endif
     snprintf(s_player_save_dir,sizeof s_player_save_dir,"%s\\SaveData",base);
-    snprintf(cache,sizeof cache,"%s\\shadercache",base);
+    if(!nhl_shader_cache_dir(cache,sizeof cache))return 0;
     _putenv_s("RECOMP_D3D11_SHADERCACHE_DIR",cache);
     return 1;
 }
@@ -247,6 +253,21 @@ static void print_guest_context(void *rip)
     }
 }
 
+#else
+/* player_log.c, on a crash. No symbols here: the guest addresses are looked up by hand. */
+void player_crash_context(void)
+{
+    int shown = 0, i;
+    fprintf(stderr, "[CRASH] Xbox regs: eax=%08X ebx=%08X ecx=%08X edx=%08X esi=%08X edi=%08X esp=%08X\n",
+            g_eax, g_ebx, g_ecx, g_edx, g_esi, g_edi, g_esp);
+    if (!g_xbox_mem_offset || !g_esp) return;
+    fprintf(stderr, "[CRASH] Xbox return addresses:");
+    for (i = 0; i < 256 && shown < 24; i++) {
+        uint32_t v = ((const uint32_t *)((uintptr_t)g_xbox_mem_offset + g_esp))[i];
+        if (v > g_xbox_code_lo && v < g_xbox_code_hi) { fprintf(stderr, " %08X", v); shown++; }
+    }
+    fprintf(stderr, "\n");
+}
 #endif /* !HITZ_PLAYER_BUILD */
 
 /* The emulated APU.
@@ -431,7 +452,7 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
 #ifdef XRDBG
     /* Debug-kit build: first, before anything prints -- stdout and stderr go
-     * to %LOCALAPPDATA%\NHLHitz2003\debug\session_*.log from here on. */
+     * to <data folder>\debug\session_*.log from here on. */
     hitz_debug_init();
 #endif
 

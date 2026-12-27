@@ -108,6 +108,40 @@ static void sdlpad_open_new(void)
     SDL_free(ids);
 }
 
+#ifndef HITZ_PLAYER_BUILD
+/* RECOMP_VIRTUAL_PADS=<1-4> (developers): that many simulated SDL gamepads, to test several controllers
+ * without the hardware. Every pad but the first taps d-pad right, then left, every 2 s, and Start every 8 s. */
+static SDL_Joystick *s_vpad[XBOX_MAX_CONTROLLERS];
+static void virtual_pads_add(void)
+{
+    const char *e = getenv("RECOMP_VIRTUAL_PADS");
+    int i, n = e ? atoi(e) : 0;
+    for (i = 0; i < n && i < XBOX_MAX_CONTROLLERS; i++) {
+        SDL_VirtualJoystickDesc d;
+        SDL_JoystickID id;
+        SDL_INIT_INTERFACE(&d);
+        d.type = SDL_JOYSTICK_TYPE_GAMEPAD;
+        d.naxes = SDL_GAMEPAD_AXIS_COUNT;
+        d.nbuttons = SDL_GAMEPAD_BUTTON_COUNT;
+        d.name = "Simulated pad";
+        id = SDL_AttachVirtualJoystick(&d);
+        s_vpad[i] = id ? SDL_OpenJoystick(id) : NULL;
+        if (!s_vpad[i]) fprintf(stderr, "[PAD] simulated pad %d: %s\n", i, SDL_GetError());
+    }
+}
+static void virtual_pads_run(void)
+{
+    Uint64 t = SDL_GetTicks();
+    int i;
+    for (i = 1; i < XBOX_MAX_CONTROLLERS; i++) {
+        if (!s_vpad[i]) continue;
+        SDL_SetJoystickVirtualButton(s_vpad[i], SDL_GAMEPAD_BUTTON_DPAD_RIGHT, t % 4000 < 150);
+        SDL_SetJoystickVirtualButton(s_vpad[i], SDL_GAMEPAD_BUTTON_DPAD_LEFT, t % 4000 >= 2000 && t % 4000 < 2150);
+        SDL_SetJoystickVirtualButton(s_vpad[i], SDL_GAMEPAD_BUTTON_START, t % 8000 >= 1000 && t % 8000 < 1150);
+    }
+}
+#endif
+
 static void sdlpad_init(void)
 {
     /* Keep the default SIGINT/SIGTERM: SDL would turn them into an SDL_EVENT_QUIT
@@ -115,6 +149,9 @@ static void sdlpad_init(void)
     SDL_SetHint(SDL_HINT_NO_SIGNAL_HANDLERS, "1");
     if (!SDL_WasInit(SDL_INIT_GAMEPAD))
         SDL_InitSubSystem(SDL_INIT_GAMEPAD);
+#ifndef HITZ_PLAYER_BUILD
+    virtual_pads_add();
+#endif
     sdlpad_open_new();
 }
 
@@ -123,6 +160,9 @@ static void sdlpad_init(void)
 static void sdlpad_rescan(int force)
 {
     Uint64 now = SDL_GetTicks();
+#ifndef HITZ_PLAYER_BUILD
+    virtual_pads_run();
+#endif
     if (!force && now - sp_last_scan < 1000)
         return;
     sp_last_scan = now;
@@ -131,8 +171,7 @@ static void sdlpad_rescan(int force)
     SDL_UpdateGamepads();
     for (int s = 0; s < XBOX_MAX_CONTROLLERS; s++) {
         if (sp_pads[s] && (!SDL_GamepadConnected(sp_pads[s]) || !SDLPAD_SLOT_FREE(s))) {
-            if (sp_log_on())
-                fprintf(stderr, "[PAD] slot %d (SDL): gamepad released\n", s);
+            fprintf(stderr, "[PAD] slot %d (SDL): gamepad released\n", s);
             SDL_CloseGamepad(sp_pads[s]);
             sp_pads[s] = NULL;
         }

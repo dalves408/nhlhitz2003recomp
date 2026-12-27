@@ -3,7 +3,8 @@
  *
  * Everything game-specific about the kit lives here; tools/xrdbg is vendored
  * unchanged (see tools/xrdbg/CUSTOMIZING.md). Files go to
- * %LOCALAPPDATA%\NHLHitz2003\debug, next to the renderer's settings.ini.
+ * <install folder>\data\debug, next to the renderer's settings.ini (the kit's own place
+ * is %LOCALAPPDATA%; CMakeLists.txt points the generated copy at hitz_debug_data_dir).
  *
  * Hook points elsewhere (all under #ifdef XRDBG):
  *   src/main.c            hitz_debug_init() first in WinMain, hitz_crash_context()
@@ -18,6 +19,7 @@
 #include <string.h>
 
 #include "xrdbg.h"
+#include "nhl_data_dir.h"
 
 #ifndef HITZ_DEBUG_TAG
 #define HITZ_DEBUG_TAG "debug"
@@ -53,6 +55,12 @@ static void on_mark(int n)
     fprintf(stderr, "[MARK-HITZ] #%d frames=%llu, effective switches:\n", n,
             (unsigned long long)hitz_flip_count());
     print_recomp_env("[MARK-HITZ]  ");
+}
+
+/* The kit's data folder (its files go to <this>\debug): the game's own, so the install stays portable. */
+void hitz_debug_data_dir(char *out, size_t n)
+{
+    if (!nhl_data_dir(out, n) || strlen(out) > MAX_PATH - 80) snprintf(out, n, ".");
 }
 
 void hitz_debug_init(void)
