@@ -1,0 +1,148 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#143a78">
+<title>NHL Hitz 20-03 chat</title>
+<style>
+  :root { --orange:#ff7a00; --yellow:#ffd400; --steel:#38609c; --dark:#080a0e; --dim:#8fa1bf; --navy:#071024; }
+  * { box-sizing:border-box; }
+  html, body { margin:0; height:100%; background:var(--navy); font:16px/1.35 -apple-system, "Segoe UI", Roboto, sans-serif; color:#f6f8fc; }
+  body { display:flex; flex-direction:column; height:100dvh; }
+  header { background:linear-gradient(#143a78, var(--navy)); padding:calc(10px + env(safe-area-inset-top)) 14px 10px; border-bottom:3px solid var(--orange); }
+  .top { display:flex; align-items:center; gap:10px; }
+  .top h1 { font-size:20px; margin:0; flex:1; font-weight:900; text-transform:uppercase; font-style:italic; color:var(--yellow); }
+  .top h1 b { background:#c4141c; color:#fff; font-size:13px; padding:1px 8px; margin-left:6px; vertical-align:2px; }
+  .dot { width:9px; height:9px; border-radius:50%; background:#3ddc84; box-shadow:0 0 6px #3ddc84; }
+  .dot.off { background:#ff6b6b; box-shadow:0 0 6px #ff6b6b; }
+  .seats { display:grid; grid-template-columns:repeat(4, 1fr); gap:6px; margin-top:10px; }
+  .seat { background:var(--dark); border:1px solid var(--steel); padding:5px 6px; display:flex; gap:6px; align-items:center; min-width:0; }
+  .seat.you { border-color:var(--yellow); }
+  .tag { flex:none; font-weight:900; font-style:italic; font-size:14px; }
+  .seat .n { font-weight:600; font-size:13px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .seat.open .n { color:var(--dim); font-weight:400; }
+  .status { font-size:12.5px; color:#cedaec; margin-top:7px; text-align:center; }
+  main { flex:1; overflow-y:auto; background:var(--dark); padding:12px 12px 6px; }
+  .note { text-align:center; color:var(--dim); font-size:13px; margin:8px 0; }
+  .msg { display:flex; flex-direction:column; align-items:flex-start; margin:6px 0; }
+  .msg.me { align-items:flex-end; }
+  .who { font-size:12.5px; font-weight:700; margin:0 0 2px 4px; }
+  .b { max-width:78%; padding:7px 13px; background:#1a2740; border-left:3px solid var(--steel); overflow-wrap:anywhere; }
+  .me .b { background:#102a5c; border-left:0; border-right:3px solid var(--orange); }
+  .quick { display:flex; gap:6px; overflow-x:auto; padding:8px 12px 0; background:var(--navy); border-top:1px solid var(--steel); scrollbar-width:none; }
+  .quick button { flex:none; border:1px solid var(--steel); color:#f6f8fc; background:var(--dark); padding:6px 12px; font:inherit; font-size:14px; }
+  form { display:flex; gap:8px; padding:8px 12px calc(10px + env(safe-area-inset-bottom)); background:var(--navy); }
+  input { flex:1; min-width:0; border:1px solid var(--steel); background:var(--dark); color:#fff; padding:9px 12px; font:inherit; outline:none; border-radius:0; }
+  input:focus { border-color:var(--yellow); }
+  form button { flex:none; width:52px; height:44px; border:1px solid var(--yellow); background:linear-gradient(#ffa018, #d8300c); display:grid; place-items:center; }
+  form button:disabled { opacity:.45; }
+  .err { background:#4a3300; color:#ffe39a; font-size:13px; text-align:center; padding:6px; display:none; }
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><div class="dot" id="dot"></div><h1>NHL Hitz<b>20-03</b></h1><span id="me" style="font-size:13px;opacity:.85"></span></div>
+  <div class="seats" id="seats"></div>
+  <div class="status" id="status">Connecting ...</div>
+</header>
+<div class="err" id="err"></div>
+<main id="log"></main>
+<div class="quick" id="quick"></div>
+<form id="f" autocomplete="off">
+  <input id="t" maxlength="60" placeholder="Type a message" enterkeyhint="send">
+  <button id="send" aria-label="Send"><svg width="18" height="18" viewBox="0 0 18 18"><path d="M3 2 L16 9 L3 16 Z" fill="#fff"/></svg></button>
+</form>
+<script>
+/* The game's phone chat. The game serves this page on the online port + 1 (TCP), and the QR code in F1 gives
+ * http://<this PC>:<port>/#k=<code>. The code (only in the address after #) goes with each request:
+ *   GET  /api/state?k=<code>&since=<n>  -> {me, seats:[{name, you}], status, n, reset, lines:[{who, name, text}]}
+ *        n: lines so far (the next since); reset: the lines started again (the game restarted into the online game);
+ *        open: the lobby (empty places are shown)
+ *   POST /api/say?k=<code>               body: the message (60 characters at most)
+ * who: 0 another player, 1 this PC, 2 the game. Opened without the game (a file, or ?demo): sample data. */
+const COL = ["#3f8cff", "#ff5a4c", "#4cc85a", "#ffb02e"];
+const QUICK = ["gg", "nice goal!", "one more?", "brb", "lag?", "ready"];
+const key = new URLSearchParams(location.hash.slice(1)).get("k") || "";
+const demo = location.protocol === "file:" || location.search.includes("demo") || !key;
+const $ = id => document.getElementById(id);
+let since = 0, seats = [], busy = false, pt = 0, inflight = false, again = false;
+
+function color(name) { const i = seats.findIndex(s => s.name === name); return i >= 0 ? COL[i] : "#cedaec"; }
+function el(tag, cls, text) { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+
+function draw(st) {
+  seats = st.seats || [];
+  $("me").textContent = st.me ? "as " + st.me : "";
+  const box = $("seats"); box.textContent = "";
+  for (let i = 0; i < (st.open ? 4 : seats.length); i++) {
+    const s = seats[i], d = el("div", "seat" + (s ? (s.you ? " you" : "") : " open"));
+    const t = el("div", "tag", "P" + (i + 1)); t.style.color = s ? COL[i] : "#7688a6";
+    d.append(t, el("div", "n", s ? s.name : "Open"));
+    box.append(d);
+  }
+  $("status").textContent = st.status || "";
+  if (st.reset) $("log").textContent = "";
+  const log = $("log"), stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  const others = seats.filter(s => !s.you).length;
+  for (const l of st.lines || []) {
+    if (l.who === 2) { log.append(el("div", "note", l.text)); continue; }
+    const m = el("div", "msg" + (l.who === 1 ? " me" : ""));
+    if (l.who === 0 && others > 1) { const w = el("div", "who", l.name); w.style.color = color(l.name); m.append(w); }
+    m.append(el("div", "b", l.text));
+    log.append(m);
+  }
+  if (typeof st.n === "number") since = st.n;
+  if (stick || (st.lines || []).some(l => l.who === 1)) log.scrollTop = log.scrollHeight;
+}
+
+function offline(why) { $("dot").className = "dot off"; $("err").style.display = "block"; $("err").textContent = why; }
+function online() { $("dot").className = "dot"; $("err").style.display = "none"; }
+
+/* one request at a time; a poll asked for meanwhile runs right after it */
+async function poll() {
+  clearTimeout(pt);
+  if (inflight) { again = true; return; }
+  inflight = true;
+  let wait = 1000;
+  try {
+    const s0 = since;
+    const r = await fetch(`/api/state?k=${encodeURIComponent(key)}&since=${s0}`, { cache: "no-store" });
+    if (r.status === 403) { offline("This link is old: scan the code in the game's F1 menu again."); wait = 5000; }
+    else if (!r.ok) throw 0;
+    else { const st = await r.json(); online(); if (s0 === since || st.reset) draw(st); }
+  } catch (e) { offline("The game is not answering. Is it still running, and is this phone on the same network?"); }
+  inflight = false;
+  if (again) { again = false; wait = 0; }
+  pt = setTimeout(poll, wait);
+}
+
+async function say(text) {
+  text = text.trim().slice(0, 60);
+  if (!text || busy) return;
+  if (demo) { draw({ seats, status: $("status").textContent, lines: [{ who: 1, text }] }); return; }
+  busy = true; $("send").disabled = true;
+  try {
+    const r = await fetch(`/api/say?k=${encodeURIComponent(key)}`, { method: "POST", body: text });
+    if (!r.ok) throw 0;
+    $("t").value = "";
+    poll();
+  } catch (e) { offline("Not sent: the game did not take it. Try again."); }
+  busy = false; $("send").disabled = false;
+}
+
+$("f").addEventListener("submit", e => { e.preventDefault(); say($("t").value); if (demo) $("t").value = ""; });
+for (const q of QUICK) { const b = el("button", null, q); b.type = "button"; b.onclick = () => say(q); $("quick").append(b); }
+
+if (demo) draw({
+  me: "sam", open: true,
+  seats: [{ name: "sam", you: true }, { name: "alex" }, { name: "jo" }, { name: "kim" }],
+  status: "Online game, 4 players  -  ping 18 ms", n: 5,
+  lines: [{ who: 2, text: "Online game with alex, jo and kim" }, { who: 0, name: "alex", text: "hey, who is in" },
+          { who: 0, name: "jo", text: "me. 2 on 1 or teams?" }, { who: 1, text: "teams: me and kim vs you two" },
+          { who: 0, name: "kim", text: "lets go" }, { who: 2, text: "Phone chat: you are on your phone now" }]
+});
+else poll();
+</script>
+</body>
+</html>

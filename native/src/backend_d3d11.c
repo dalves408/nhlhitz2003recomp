@@ -751,6 +751,7 @@ static void online_key(WPARAM w, int repeat)
     case VK_RIGHT:  r = om_action(OM_RIGHT); break;
     case VK_RETURN: if (repeat) return; r = om_action(s_from_pad ? OM_PAD_A : OM_ENTER); break;
     case VK_BACK:   r = om_action(OM_BACKSPACE); break;
+    case VK_F2:     if (repeat) return; r = om_action(OM_PHONE); break;
     case VK_DELETE: r = om_action(OM_CLEAR); break;
     default:
         if (om_editing()) {                                  /* the character this key makes on this keyboard */
@@ -971,6 +972,7 @@ static void pad_overlay_poll(void)
     if (s_q_active && s_set_active) {
         if (press & 0x0300) quit_key(VK_TAB, 0, 1);               /* LB / RB: the other tab */
         else if ((press & 0x4000) && s_page) quit_key(VK_BACK, 0, 1);   /* X: one character back */
+        else if ((press & 0x8000) && s_page) quit_key(VK_F2, 0, 1);     /* Y: the phone chat's code */
     }
     if (s_q_active) {
         WORD fire = 0;

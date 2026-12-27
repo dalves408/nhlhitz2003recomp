@@ -31,6 +31,31 @@ static void od_tabs(Od *o, float x, int active, int focus)
     }
 }
 
+/* The phone chat's card, 216 high, in place of the messages: the QR code and what to do with it. The code is dark on
+ * white with its 4-module margin, as cameras want it. */
+static void od_phone(Od *o, const OmPage *p, float x0, float y, float x1)
+{
+    float tx = x0 + 232;
+    int i, j, k;
+    if (p->qr_n > 0) {
+        const float m = 204.0f / (p->qr_n + 8), qx = x0 + 6 + 4 * m, qy = y + 6 + 4 * m;
+        od_rect(o, x0 + 6, y + 6, x0 + 210, y + 210, 0xFFFFFF);
+        for (j = 0; j < p->qr_n; j++)
+            for (i = 0; i < p->qr_n; i = k + 1) {            /* one box for each run of dark modules */
+                for (k = i; k < p->qr_n && p->qr[j * p->qr_n + k]; k++) {}
+                if (k > i) od_rect(o, qx + i * m, qy + j * m, qx + k * m, qy + (j + 1) * m, 0x000000);
+            }
+    }
+    od_text(o, OD_HEAD, "CHAT ON YOUR PHONE", tx, y + 12, x1 - 10, y + 40, OD_LEFT, OD_YELLOW);
+    od_text(o, OD_BODY, "Point the phone's camera at the code and open the link.", tx, y + 46, x1 - 10, y + 70, OD_LEFT, OD_WHITE);
+    od_text(o, OD_BODY, "The phone must be on the same network as this PC.", tx, y + 70, x1 - 10, y + 94, OD_LEFT, OD_WHITE);
+#ifdef _WIN32
+    od_text(o, OD_BODY, "If Windows asks about its firewall, choose Allow.", tx, y + 94, x1 - 10, y + 118, OD_LEFT, OD_DIM);
+#endif
+    od_text(o, OD_BODY, p->phone_url, tx, y + 130, x1 - 10, y + 154, OD_LEFT, OD_TEXT);
+    od_text(o, OD_BODY, p->phone_note, tx, y + 166, x1 - 10, y + 190, OD_LEFT, p->phone_ok ? 0x4CC85A : OD_ORANGE);
+}
+
 /* the ONLINE page, y 100..540 of the F1 menu */
 static void od_online(Od *o, const OmPage *p)
 {
@@ -65,8 +90,9 @@ static void od_online(Od *o, const OmPage *p)
         y += 28;
         od_rect(o, x0, y, x1, y + 216, OD_DARK);             /* the chat, newest at the bottom */
         od_edge(o, x0, y, x1, y + 216, OD_STEEL);
-        if (!p->nlines) od_text(o, OD_BODY, "No messages yet", x0, y, x1, y + 216, OD_CENTER, OD_DIM);
-        for (i = 0; i < p->nlines; i++) {
+        if (p->phone) od_phone(o, p, x0, y, x1);
+        else if (!p->nlines) od_text(o, OD_BODY, "No messages yet", x0, y, x1, y + 216, OD_CENTER, OD_DIM);
+        for (i = 0; i < p->nlines && !p->phone; i++) {
             const OmLine *l = &p->lines[i];
             float ly = y + 3 + (OM_LINES - p->nlines + i) * 21.0f;
             if (!l->name) { od_text(o, OD_FINE, l->text, x0 + 12, ly, x1 - 12, ly + 21, OD_CENTER, OD_DIM); continue; }
@@ -97,7 +123,8 @@ static void od_netlost(Od *o, int stage, int sel, const char *name, int waited, 
     od_frame(o, 600, 330);
     od_plate(o, 150, 34, 450, 78, t);
     if (stage == 2) {
-        snprintf(a, sizeof a, "%.32s is no longer in the game.", name[0] ? name : "The other player");
+        if (name[0]) snprintf(a, sizeof a, "%.32s is no longer in the game.", name);
+        else snprintf(a, sizeof a, "Everyone else has left the game.");
         snprintf(b, sizeof b, "Play on without them, or go back to playing offline.");
     } else if (stage == 3) {
         snprintf(a, sizeof a, "Waiting for every player's game to load.");

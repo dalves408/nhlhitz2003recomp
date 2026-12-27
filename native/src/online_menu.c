@@ -19,6 +19,7 @@
  *   both:  NHL_NETPLAY_PORTS=<this PC's game ports, hex>, NHL_NETPLAY_NAMES=<a|b|c|d, one per port>.
  * Leaving clears them, and what main.c / main_linux.c set because of them, and restarts the game offline. */
 #include "online_menu.h"
+#include "phone_chat.h"
 
 #include <ctype.h>
 #include <stdint.h>
@@ -61,7 +62,7 @@ enum { R_ROLE, R_NAME, R_PLAYERS, R_ADDR, R_PORT, R_MINE, R_STATUS, R_ROWS };
 /* the lobby page's one row */
 enum { L_MSG, L_ROWS };
 /* buttons */
-enum { B_NONE, B_FIND, B_ENTER, B_START, B_LEAVE, B_CLOSE };
+enum { B_NONE, B_FIND, B_ENTER, B_START, B_LEAVE, B_PHONE, B_CLOSE };
 
 /* Not Pro's 47610, so both games can have a lobby open on one PC; and below 32768, where neither Windows, Linux nor WSL
  * (mirrored networking claims a block of 4,096 ports while it runs, 47610 among them) hands out ports by itself. */
@@ -80,6 +81,11 @@ static char s_name[OM_NAME_MAX + 1], s_addr[OM_ADDR_MAX + 1];
 static int s_sel, s_searching, s_going, s_quick = -1;
 static char s_msg[160], s_mine[160], s_status[160], s_chat[OM_MSG_MAX + 1];
 static unsigned s_rev = ~0u;
+/* the phone chat (phone_chat.c): the card, its QR code */
+static int s_phone, s_qr_n;
+static unsigned char s_qr[41 * 41];
+static char s_qr_for[128], s_phone_note[128];
+static unsigned s_phone_sig;
 /* the pop-up */
 static unsigned s_toast_seen;
 static uint32_t s_toast_at;
@@ -101,6 +107,7 @@ static int buttons(int *b)
     if (netplay_on()) b[n++] = B_LEAVE;
     else if (lobby()) { if (netplay_lobby_host()) b[n++] = B_START; b[n++] = B_LEAVE; }
     else { if (s_role) b[n++] = B_FIND; b[n++] = B_ENTER; }
+    if (lobby()) b[n++] = B_PHONE;
     b[n++] = B_CLOSE;
     return n;
 }
@@ -222,7 +229,7 @@ static void env_clear(void)
     /* Not the developer switches a test sets once and wants in every game (NHL_NETPLAY_BIND, _SCRIPT, _LOG, _HASHLOG). */
     static const char *const k[] = { "NHL_NETPLAY", "NHL_NETPLAY_PEER", "NHL_NETPLAY_LOCALPORT", "NHL_NETPLAY_DELAY",
         "NHL_NETPLAY_NAME", "NHL_NETPLAY_FRIEND", "NHL_NETPLAY_PORTS", "NHL_NETPLAY_GUESTS", "NHL_NETPLAY_SLOT",
-        "NHL_NETPLAY_NAMES",
+        "NHL_NETPLAY_NAMES", "NHL_PHONE",
         /* set by main.c / main_linux.c because netplay was on */
         "NHL_DET_VTIME", "RECOMP_USB_PADS", "RECOMP_FLIP_PACING" };
     size_t i;
@@ -340,6 +347,9 @@ static void go_online(void)
         snprintf(v, sizeof v, "%d", slot); env_set("NHL_NETPLAY_SLOT", v);
         if (bound) { snprintf(v, sizeof v, "%d", bound); env_set("NHL_NETPLAY_LOCALPORT", v); }
     }
+    if (phone_state() == 2) {                                /* a phone keeps its link through the restart */
+        snprintf(v, sizeof v, "%d:%s", phone_port(), phone_key()); env_set("NHL_PHONE", v);
+    }
     netplay_lobby_close(0);
     fprintf(stderr, "[ONLINE] lobby: restarting into the online game as %s (ports %x)\n", host ? "host" : "guest", ports);
     fflush(stderr);
@@ -388,6 +398,10 @@ void om_init(int (*cfg_path)(char *, size_t), void (*restart)(void))
     s_cfg_path = cfg_path;
     s_restart = restart;
     load();
+    {   /* NHL_PHONE=<port>:<code>: the lobby had the phone chat on, and the online game takes it over */
+        const char *v = getenv("NHL_PHONE"), *k = v ? strchr(v, ':') : NULL;
+        if (k && atoi(v) > 0 && netplay_on()) phone_start(atoi(v), k + 1, 10000);
+    }
 }
 
 void om_open(void)
@@ -397,6 +411,34 @@ void om_open(void)
     s_rev = ~0u;
     if (!netplay_local_addrs(s_mine, sizeof s_mine)) snprintf(s_mine, sizeof s_mine, "None found");
     netplay_status(s_status, sizeof s_status);
+}
+
+/* PHONE (the button, or a controller's Y): the first time starts the phone chat */
+static void phone_toggle(void)
+{
+    s_phone ^= 1;
+    if (s_phone && phone_state() <= 0) {
+        int port = (s_port > 0 ? s_port : OM_PORT_DEFAULT) + 1;
+        phone_start(port, NULL, 0);
+        fprintf(stderr, "[ONLINE] phone chat: starting on TCP %d\n", port);
+    }
+}
+static unsigned phone_sig(void) { return (unsigned)(phone_state() + 1) * 16u + (unsigned)phone_count() + (unsigned)s_phone * 256u; }
+static void phone_fill(OmPage *p)
+{
+    int st = phone_state(), n = phone_count();
+    s_phone_sig = phone_sig();
+    p->phone = s_phone;
+    if (!s_phone) return;
+    p->phone_url = "";
+    if (st == 2) {
+        const char *u = phone_url();
+        if (strcmp(u, s_qr_for)) { snprintf(s_qr_for, sizeof s_qr_for, "%s", u); s_qr_n = phone_qr(u, s_qr, (int)sizeof s_qr); }
+        p->qr = s_qr; p->qr_n = s_qr_n; p->phone_url = s_qr_for; p->phone_ok = n > 0;
+        if (n) snprintf(s_phone_note, sizeof s_phone_note, "%d phone%s connected", n, n > 1 ? "s" : "");
+        else snprintf(s_phone_note, sizeof s_phone_note, "No phone yet");
+    } else snprintf(s_phone_note, sizeof s_phone_note, "%s", st == 1 ? "Starting ..." : phone_url());
+    p->phone_note = s_phone_note;
 }
 
 int om_tick(void)
@@ -416,6 +458,7 @@ int om_tick(void)
         unsigned rev = netplay_lobby_rev();
         netplay_lobby_status(now, sizeof now);
         if (rev != s_rev) { s_rev = rev; changed = 1; }
+        if (phone_sig() != s_phone_sig) changed = 1;
     } else netplay_status(now, sizeof now);
     if (strcmp(now, s_status)) { memcpy(s_status, now, sizeof now); changed = 1; }
     return changed;
@@ -436,6 +479,7 @@ static const char *help(void)
     case B_ENTER: return s_role ? "Meet the host and chat; the host starts the game" : "Wait for your friends and chat; you start the game";
     case B_START: return netplay_lobby_state() == LB_TOGETHER ? "Every player's game restarts into the online game" : "Wait for a friend to join first";
     case B_LEAVE: return on ? "Restarts the game offline" : "Back to the online settings";
+    case B_PHONE: return s_phone ? "Back to the messages.   The phone stays connected" : "Read and write the chat on your phone.   Controller: Y";
     case B_CLOSE: return on ? "The online game goes on" : lobby() ? "The lobby stays open while you play" : "Saved at once";
     }
     if (lobby()) return "Type and press Enter.   Controller: Left / Right picks a message, A sends it";
@@ -461,7 +505,8 @@ void om_fill(OmPage *p)
         p->buttons[i] = b[i] == B_FIND ? (s_searching ? "SEARCHING ..." : "FIND HOST")
                       : b[i] == B_ENTER ? (s_role ? "JOIN LOBBY" : "OPEN LOBBY")
                       : b[i] == B_START ? (netplay_lobby_starting() ? "STARTING ..." : "START GAME")
-                      : b[i] == B_LEAVE ? (on ? "LEAVE ONLINE" : "LEAVE LOBBY") : "CLOSE MENU";
+                      : b[i] == B_LEAVE ? (on ? "LEAVE ONLINE" : "LEAVE LOBBY")
+                      : b[i] == B_PHONE ? (s_phone ? "HIDE CODE" : "PHONE CHAT") : "CLOSE MENU";
     p->nbuttons = n;
     p->sel = s_sel;
     p->help = help();
@@ -493,7 +538,8 @@ void om_fill(OmPage *p)
         }
         snprintf(v_chat, sizeof v_chat, "%s%s", s_chat, s_sel == L_MSG ? "_" : "");
         p->input = v_chat;
-        {   /* the player sees the messages here: no pop-up for them */
+        phone_fill(p);
+        if (!s_phone) {   /* the player sees the messages here: no pop-up for them */
             char t[OM_MSG_MAX + 2], w[34];
             s_toast_seen = netplay_chat_heard(w, sizeof w, t, sizeof t);
             s_toast_at = 0;
@@ -553,6 +599,7 @@ static int press(int kind)
     case B_ENTER: enter_lobby(); break;
     case B_START: if (!netplay_lobby_go() && !netplay_lobby_starting()) snprintf(s_msg, sizeof s_msg, "Nobody is in the lobby yet."); break;
     case B_LEAVE: leave(); break;
+    case B_PHONE: phone_toggle(); break;
     case B_CLOSE: return OM_CLOSE;
     }
     return OM_STAY;
@@ -564,6 +611,7 @@ int om_action(int a)
     s_msg[0] = 0;
     sel_fix();
     switch (a) {
+    case OM_PHONE: if (lobby()) phone_toggle(); break;
     case OM_UP:
         if (s_sel >= nr) s_sel = nr;                         /* from the buttons: the last row */
         do s_sel--; while (s_sel >= 0 && skip_row(s_sel));

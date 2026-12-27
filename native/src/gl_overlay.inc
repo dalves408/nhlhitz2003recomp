@@ -532,6 +532,7 @@ static int online_type(const SDL_Event *e)
     int k=(int)HITZ_KEYSYM(*e),ch=0;
     static const char pl[]="`-=[]\\;',./1234567890",sh[]="~_+{}|:\"<>?!@#$%^&*()";const char *c;
     if(om_sel()<0)return 0;
+    if(k==SDLK_F2){if(!e->key.repeat)om_action(OM_PHONE);return 1;}
     if(k==SDLK_BACKSPACE){om_action(OM_BACKSPACE);return 1;}
     if(k==SDLK_DELETE){om_action(OM_CLEAR);return 1;}
     if(!om_editing())return 0;
@@ -608,6 +609,7 @@ static int ov_event(const SDL_Event *e)
     if(ov_mode&&e->type==SDL_CONTROLLERBUTTONDOWN){
         ov_from_pad=1;
         switch(HITZ_PADBUTTON(*e)){case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(ov_mode==2)ov_action(OV_TAB);break;
+        case SDL_CONTROLLER_BUTTON_Y:if(ov_mode==2&&ov_page)om_action(OM_PHONE);break;
         case SDL_CONTROLLER_BUTTON_X:if(ov_mode==2&&ov_page&&om_sel()>=0)om_action(OM_BACKSPACE);break;
         case SDL_CONTROLLER_BUTTON_DPAD_UP:ov_action(OV_UP);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:ov_action(OV_DOWN);break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:ov_action(OV_LEFT);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:ov_action(OV_RIGHT);break;

@@ -8,7 +8,7 @@
 
 #include <stddef.h>
 
-enum { OM_UP, OM_DOWN, OM_LEFT, OM_RIGHT, OM_ENTER, OM_PAD_A, OM_BACKSPACE, OM_CLEAR };
+enum { OM_UP, OM_DOWN, OM_LEFT, OM_RIGHT, OM_ENTER, OM_PAD_A, OM_BACKSPACE, OM_CLEAR, OM_PHONE };   /* OM_PHONE: show or hide the phone chat's code */
 enum { OM_STAY, OM_CLOSE };
 
 #define OM_LINES 10
@@ -24,8 +24,12 @@ typedef struct {
     const char *status;
     OmLine lines[OM_LINES];          /* oldest first */
     int nlines;
+    int phone;                       /* the phone chat's card is shown in place of the messages */
+    const unsigned char *qr;         /* its code, qr_n x qr_n (1 dark); qr_n 0: none yet */
+    int qr_n, phone_ok;              /* phone_ok: a phone is connected */
+    const char *phone_url, *phone_note;
     const char *input;               /* the message being typed */
-    const char *buttons[3];
+    const char *buttons[4];
     int nbuttons;
     int sel;                         /* -1 the tabs; 0..nrows-1 a row (lobby: 0 the message); then the buttons */
     const char *help;

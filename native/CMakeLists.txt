@@ -205,6 +205,7 @@ set(GAME_SOURCES
     src/lockstep.c
     src/netplay.c
     src/online_menu.c              # the F1 menu's ONLINE tab
+    src/phone_chat.c               # its chat on a phone (a small web page, QR code)
     src/hitz_nis.c
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c

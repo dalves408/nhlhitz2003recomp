@@ -1357,6 +1357,7 @@ extern void nhl_ls_pace_delay_ns(uint64_t ns);   /* overrides/kernel_hal.c */
 
 /* Called on the game thread just before the pad update of frame `f` (1, 2, ...).
  * Returns once every port's input for frame f is known. */
+static int np_others_loading(void);
 void netplay_before_frame(uint32_t f)
 {
     uint32_t t0, last_send;
@@ -1465,7 +1466,7 @@ void netplay_before_frame(uint32_t f)
             InterlockedExchange(&s_wait_t0, (LONG)(t0 | 1u));   /* the screen comes up */
             for (i = 0; i < s_npr; i++)      /* for the log: what each side has */
                 np_say("  %s: heard %u ms ago, its newest frame %u, we have it to %u, it has ours to %u; slot of frame %u holds %u",
-                       s_pname[s_pr[i].slot & 3], np_ms() - s_pr[i].heard, s_pr[i].latest, s_pr[i].contig, s_pr[i].ack, f,
+                       s_pname[np_ctz(s_pr[i].mask)], np_ms() - s_pr[i].heard, s_pr[i].latest, s_pr[i].contig, s_pr[i].ack, f,
                        s_tag[f % NP_RING][np_ctz(miss)]);
         }
         if (InterlockedExchange(&s_ui_more, 0)) {
@@ -1482,6 +1483,7 @@ void netplay_before_frame(uint32_t f)
                 uint32_t e = s_pr[0].heard + NP_GIVEUP_MS;
                 if ((int32_t)(e - (uint32_t)s_wait_end) > 0) InterlockedExchange(&s_wait_end, (LONG)e);
             }
+            if (np_others_loading()) InterlockedExchange(&s_wait_end, (LONG)(np_ms() + NP_GIVEUP_MS));   /* no time limit yet */
             if (InterlockedExchange(&s_ui_stop, 0) && who >= 0) {
                 if (s_mode == NP_JOIN) {               /* a guest leaves the game */
                     uint8_t h[12];
@@ -2816,7 +2818,16 @@ static void gc_recv(int pi, const uint8_t *b, int n)
     LeaveCriticalSection(&s_lb_lock);
 }
 
-/* The connection screen (the renderers draw it, ui/nhl_ui.c nui_netlost): 0 nothing to show; 1 the game waits for a
+/* At the end of the startup screens a slower PC is still racing through its own: it answers, it is only behind. */
+static int np_others_loading(void)
+{
+    int i;
+    if (s_ff_end && s_frame > s_ff_end) return 0;
+    for (i = 0; i < s_npr; i++) if (!s_pr[i].gone && np_ms() - s_pr[i].heard > 3000) return 0;
+    return 1;
+}
+
+/* The connection screen (the renderers draw it, ui/nhl_ui.c nui_netlost): 0 nothing to show; 3 the games are still loading; 1 the game waits for a
  * player (waited / left: seconds waited, seconds before it gives up); 2 everyone else left (or never came back)
  * and the player has not answered yet. name: who ("" for "your friend"). */
 int netplay_conn_screen(char *name, size_t n, int *waited, int *left)
@@ -2841,6 +2852,7 @@ int netplay_conn_screen(char *name, size_t n, int *waited, int *left)
     }
     if (!t0) return 0;
     if (waited) *waited = (int)((now - t0) / 1000u);
+    if (np_others_loading()) { if (left) *left = 0; return 3; }
     if (left) { int32_t l = (int32_t)((uint32_t)s_wait_end - now); *left = l > 0 ? (l + 999) / 1000 : 0; }
     return 1;
 }
