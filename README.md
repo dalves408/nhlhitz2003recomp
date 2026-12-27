@@ -66,8 +66,8 @@ The host is player 1 and their saves are used; the guests' own saves are not tou
 - choose **Allow** when Windows asks.
 
 **Over the internet:** the host's router must forward **UDP port 27620** to their PC (the port can be changed on the ONLINE tab),
-or everyone joins the same VPN, such as [Tailscale](https://tailscale.com). Play on a home network is tested; internet play
-is new and has not been tested yet, so please report how it goes.
+or everyone joins the same VPN, such as [Tailscale](https://tailscale.com). Play on a home network and a short match over
+Tailscale are tested; a forwarded port is not yet, so please report how it goes.
 
 **If it is slow or stops:** the slowest PC sets the pace for everyone. When a connection drops, a screen shows the wait and
 lets you keep waiting, play on or leave.
