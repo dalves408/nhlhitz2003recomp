@@ -574,7 +574,8 @@ static void flip(void)
          * Numbers refresh ~500 ms; gated by RECOMP_GL_FPS_OVERLAY (#ifndef NHL_RELEASE). */
         if(ov_fps_overlay_enabled()&&!ov_mode)
             ov_draw_fps_hud(w,h);
-        if(present_hz>0&&!cap_sync){
+        extern int netplay_fast(void);int ffw=netplay_fast();   /* online startup race (netplay.c): every 8th frame shown, no waiting */
+        if(present_hz>0&&!cap_sync&&!ffw){
             struct timespec ts;clock_gettime(CLOCK_MONOTONIC,&ts);
             uint64_t now=(uint64_t)ts.tv_sec*1000000000ull+(uint64_t)ts.tv_nsec;
             uint64_t period=(uint64_t)(1e9/present_hz);
@@ -584,7 +585,7 @@ static void flip(void)
             ts.tv_sec=(time_t)(next_present_ns/1000000000ull);ts.tv_nsec=(long)(next_present_ns%1000000000ull);
             {uint64_t s0=prof_on>0?prof_now():0;clock_nanosleep(CLOCK_MONOTONIC,TIMER_ABSTIME,&ts,NULL);if(prof_on>0)prof_sleep_ns+=prof_now()-s0;}
         }
-        {uint64_t s0=prof_on>0?prof_now():0;SDL_GL_SwapWindow(window);if(prof_on>0)prof_swap_ns+=prof_now()-s0;}
+        if(!ffw||(flips&7)==0){uint64_t s0=prof_on>0?prof_now():0;SDL_GL_SwapWindow(window);if(prof_on>0)prof_swap_ns+=prof_now()-s0;}
         {static long at=-2;static int am;static char ob[512];if(at==-2){const char *o=getenv("RECOMP_OVERLAY_AT");at=-1;if(o){snprintf(ob,sizeof ob,"%s",o);char *sc=strchr(ob,';');if(sc)*sc=0;at=atol(ob);am=strstr(ob,"settings")?2:1;}}
          if(at>=0&&flips>=(uint64_t)at){at=-1;fprintf(stderr,"[GL-OVERLAY] hook %s\n",ob);ov_open(am);const char *o=ob;if(am==2&&strstr(o,"hires")){ov_sel=IT_HIRES;set_put(IT_HIRES,!s_hires);}
              if(am==2&&strstr(o,"scale")){ov_sel=IT_RES;set_put(IT_RES,s_scale_cfg>=2?0:1);}

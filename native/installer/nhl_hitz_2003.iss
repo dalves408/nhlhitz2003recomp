@@ -95,6 +95,7 @@ Source: "licenses\THIRD-PARTY.txt"; DestDir: "{app}\LICENSES"; Flags: ignorevers
 Source: "licenses\xxHash-LICENSE.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion
 Source: "..\third_party\SDL3-3.4.20\LICENSE.txt"; DestDir: "{app}\LICENSES"; DestName: "SDL3-LICENSE.txt"; Flags: ignoreversion
 Source: "..\src\smaa\LICENSE.txt"; DestDir: "{app}\LICENSES"; DestName: "SMAA-LICENSE.txt"; Flags: ignoreversion
+Source: "..\third_party\core-math\LICENSE"; DestDir: "{app}\LICENSES"; DestName: "CORE-MATH-LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\tools\xboxrecomp\LICENSE"; DestDir: "{app}\LICENSES"; DestName: "xboxrecomp-LICENSE.txt"; Flags: ignoreversion
 Source: "..\..\tools\xboxrecomp\NOTICE"; DestDir: "{app}\LICENSES"; DestName: "xboxrecomp-NOTICE.txt"; Flags: ignoreversion
 Source: "..\..\tools\xboxrecomp\LICENSES\LGPL-2.1.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion

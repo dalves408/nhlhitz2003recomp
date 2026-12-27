@@ -24,6 +24,7 @@ HITZ_ENV_INLINE char *hitz_player_getenv(const char *name)
         HITZ_RUNTIME("PB_WALK");
         HITZ_RUNTIME("AC97_READY");
         HITZ_RUNTIME("USB");
+        HITZ_RUNTIME("USB_PADS");        /* set by main.c for an online game */
         HITZ_RUNTIME("TITLE_KEVENTS");
         HITZ_RUNTIME("KEYBOARD");
         HITZ_RUNTIME("DISPATCH_GATE");

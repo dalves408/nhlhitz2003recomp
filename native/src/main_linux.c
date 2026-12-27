@@ -68,6 +68,21 @@ static int make_dirs(char *path)
     return !mkdir(path,0700) || errno==EEXIST;
 }
 
+/* Netplay: how many pads to plug in, the same on every PC: one per player of the online game. The lobby's
+ * NHL_NETPLAY_NAMES has a name for each port in use ("a|b||"), ports from 1 up; without it (the developer
+ * switches) 2. */
+static const char *netplay_pad_count(void)
+{
+    const char *n = getenv("NHL_NETPLAY_NAMES");
+    int port = 0, last = 0, have = 0;
+    if (!n || !*n) return "2";
+    for (; ; n++) {
+        if (*n == '|' || !*n) { if (have) last = port + 1; port++; have = 0; if (!*n || port >= 4) break; }
+        else have = 1;
+    }
+    return last <= 1 ? "2" : last == 2 ? "2" : last == 3 ? "3" : "4";
+}
+
 int main(int argc, char **argv)
 {
     if(argc==2&&!strcmp(argv[1],"--build-info")){
@@ -102,6 +117,19 @@ int main(int argc, char **argv)
     struct sigaction sa={0}; sa.sa_sigaction=crash; sa.sa_flags=SA_SIGINFO;
     sigemptyset(&sa.sa_mask); sigaction(SIGSEGV,&sa,NULL); sigaction(SIGBUS,&sa,NULL);
     sigaction(SIGABRT,&sa,NULL);sigaction(SIGILL,&sa,NULL);
+    /* Online play (src/netplay.c, NHL_NETPLAY): as src/main.c. */
+    if (getenv("NHL_NETPLAY") && *getenv("NHL_NETPLAY")) {
+        extern void netplay_init(void);
+        extern void netplay_shutdown(void);
+        extern void netplay_save_dir(char *dir, size_t n);
+        setenv("NHL_DET_VTIME","1",1);
+        if (!getenv("RECOMP_USB_PADS")) setenv("RECOMP_USB_PADS",netplay_pad_count(),1);
+        netplay_init();
+        atexit(netplay_shutdown);
+        netplay_save_dir(saves,sizeof(saves));
+        if (!make_dirs(saves)) { perror(saves); return 1; }
+    }
+    if (getenv("NHL_DET_VTIME") && atoi(getenv("NHL_DET_VTIME")) > 0) setenv("RECOMP_FLIP_PACING","0",1);
     default_env("RECOMP_PB_EXEC","1"); default_env("RECOMP_PB_WALK","segment");
     default_env("RECOMP_UNIMPL_TRAP","1");default_env("RECOMP_STUB_LOG","1");
     default_env("RECOMP_AC97_READY","1"); default_env("RECOMP_USB","1");

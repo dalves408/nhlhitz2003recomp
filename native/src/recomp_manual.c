@@ -75,6 +75,7 @@ extern HITZ_TLS uint32_t g_edx;
 extern ptrdiff_t g_xbox_mem_offset;
 
 extern recomp_func_t recomp_lookup_kernel(uint32_t xbox_va);
+extern recomp_func_t hitz_lockstep_lookup(uint32_t xbox_va);   /* lockstep.c: online play */
 
 extern void sub_0003D650(void);
 /* Protect the actual match-update entry from boundary repair around its
@@ -327,6 +328,7 @@ recomp_func_t recomp_lookup_manual(uint32_t xbox_va)
         if (trace < 0) { const char *e = getenv("RECOMP_NIS_TRACE"); trace = e && e[0] == '1'; }
         if (trace) return hitz_nis_pump_trace;
     }
+    if (xbox_va == 0x00041600u) { recomp_func_t f = hitz_lockstep_lookup(xbox_va); if (f) return f; }
     if (xbox_va == 0x0003D650u) return hitz_group_done;
     if (xbox_va == 0x0003F680u) return hitz_load_batch;
     if (xbox_va >= 0xFE000000u && g_xbox_mem_offset) {

@@ -64,7 +64,7 @@ extracted files, the XBE and the C generated from it are never committed.
 ## Windows build requirements
 
 - Windows 10/11 x64, a D3D11 GPU
-- Visual Studio 2022 (or Build Tools) with the C++ workload
+- Visual Studio 2022 (or Build Tools) with the C++ workload and its "C++ Clang Compiler for Windows" component
 - CMake 3.20+
 - Python 3.12 with `capstone` 5.0.7 (`pip install capstone==5.0.7`)
 

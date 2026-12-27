@@ -297,7 +297,16 @@ static DWORD WINAPI hang_dump_thread(LPVOID arg)
     DWORD secs = (DWORD)(uintptr_t)arg, me = GetCurrentThreadId(), pid = GetCurrentProcessId();
     HANDLE snap, proc = GetCurrentProcess();
     THREADENTRY32 te;
-    Sleep(secs * 1000u);
+    static int again;
+    if (getenv("RECOMP_HANG_DUMP_STALL")) {   /* lockstep: when a frame past the first RECOMP_HANG_DUMP takes this many ms */
+        extern volatile LONG nhl_vt_frame;
+        LONG f = nhl_vt_frame, lim = atoi(getenv("RECOMP_HANG_DUMP_STALL")); DWORD t0 = GetTickCount();
+        for (;;) {
+            Sleep(5);
+            if (nhl_vt_frame != f || f < (LONG)secs) { f = nhl_vt_frame; t0 = GetTickCount(); again = 0; }
+            else if (GetTickCount() - t0 >= (DWORD)lim && !again) { again = 1; fprintf(stderr, "[HANGDUMP] frame %ld stalled\n", f); break; }
+        }
+    } else Sleep(secs * 1000u);
     snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
     if (snap == INVALID_HANDLE_VALUE) return 0;
     te.dwSize = sizeof te;
@@ -330,6 +339,7 @@ static DWORD WINAPI hang_dump_thread(LPVOID arg)
     } while (Thread32Next(snap, &te));
     CloseHandle(snap);
     fflush(stderr);
+    { static int n; if (getenv("RECOMP_HANG_DUMP_STALL") && ++n < 12) return hang_dump_thread(arg); }
     return 0;
 }
 
@@ -430,6 +440,21 @@ void hitz_crash_context(PEXCEPTION_POINTERS ep)
 extern void hitz_debug_init(void);
 #endif
 
+/* Netplay: how many pads to plug in, the same on every PC: one per player of the online game. The lobby's
+ * NHL_NETPLAY_NAMES has a name for each port in use ("a|b||"), ports from 1 up; without it (the developer
+ * switches) 2. */
+static const char *netplay_pad_count(void)
+{
+    const char *n = getenv("NHL_NETPLAY_NAMES");
+    int port = 0, last = 0, have = 0;
+    if (!n || !*n) return "2";
+    for (; ; n++) {
+        if (*n == '|' || !*n) { if (have) last = port + 1; port++; have = 0; if (!*n || port >= 4) break; }
+        else have = 1;
+    }
+    return last <= 1 ? "2" : last == 2 ? "2" : last == 3 ? "3" : "4";
+}
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
@@ -496,6 +521,18 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
 
     /* Xbox D3D submits NV2A pushbuffers directly. Enable the hardware models
      * before memory layout initialization starts their polling threads. */
+    /* Online play (src/netplay.c, NHL_NETPLAY) runs on the lockstep clock, with one pad per player
+     * plugged in from the start on every PC, fed by the network. */
+    if (getenv("NHL_NETPLAY") && *getenv("NHL_NETPLAY")) {
+        extern void netplay_init(void);
+        extern void netplay_shutdown(void);
+        _putenv_s("NHL_DET_VTIME", "1");
+        if (!getenv("RECOMP_USB_PADS")) _putenv_s("RECOMP_USB_PADS", netplay_pad_count());
+        netplay_init();
+        atexit(netplay_shutdown);
+    }
+    /* The frame boundary paces at 60 Hz and raises one vblank a frame: a flip held for a vblank could only time out. */
+    if (getenv("NHL_DET_VTIME") && atoi(getenv("NHL_DET_VTIME")) > 0) _putenv_s("RECOMP_FLIP_PACING", "0");
     if (!getenv("RECOMP_PB_EXEC")) _putenv_s("RECOMP_PB_EXEC", "1");
     if (!getenv("RECOMP_PB_WALK")) _putenv_s("RECOMP_PB_WALK", "segment");
     if (!getenv("RECOMP_AC97_READY")) _putenv_s("RECOMP_AC97_READY", "1");
@@ -598,9 +635,15 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     {
         extern void xbox_path_init(const char *game_dir, const char *save_dir);
 #ifdef NHL_RELEASE
+        extern void netplay_save_dir(char *dir, size_t n);
+        /* online: the guest plays on the host's saves, in a folder of its own (netplay.c) */
+        netplay_save_dir(s_player_save_dir, sizeof s_player_save_dir);
         xbox_path_init(YOUR_GAME_DIR,s_player_save_dir);
 #else
-        xbox_path_init(YOUR_GAME_DIR, "../runtime/SaveData");
+        extern void netplay_save_dir(char *dir, size_t n);
+        static char saves[MAX_PATH] = "../runtime/SaveData";
+        netplay_save_dir(saves, sizeof saves);
+        xbox_path_init(YOUR_GAME_DIR, saves);
 #endif
     }
 

@@ -103,7 +103,7 @@ endfunction()
 hitz_runtime_overrides(xbox_kernel nv2a_pb_exec.c nv2a_pb_scan.c
     nv2a_vsh_interp.c nv2a_combiner.c kernel_bridge.c kernel_hal.c xbox_memory_layout.c kernel_path.c kernel_file.c)
 hitz_runtime_overrides(host_time host_time.c)
-hitz_runtime_overrides(xbox_apu apu_xaudio2.c apu_vp.c apu_dsp.c)
+hitz_runtime_overrides(xbox_apu apu_core.c apu_xaudio2.c apu_vp.c apu_dsp.c)
 add_executable(hitz_audio_resample_test EXCLUDE_FROM_ALL tests/audio_resample_test.c)
 add_executable(hitz_audio_pages_test EXCLUDE_FROM_ALL tests/audio_pages_test.c)
 hitz_runtime_overrides(xbox_usb usb_gamepad.c ohci.c)
@@ -138,10 +138,10 @@ target_include_directories(xbox_apu PRIVATE "${XBOXRECOMP_DIR}/src/apu")
 target_include_directories(xbox_usb PRIVATE "${XBOXRECOMP_DIR}/src/usb")
 target_include_directories(xbox_kernel PRIVATE "${XBOXRECOMP_DIR}/src")
 
-add_executable(hitz_virtual_disk_test EXCLUDE_FROM_ALL tests/virtual_disk_test.c)
+add_executable(hitz_virtual_disk_test EXCLUDE_FROM_ALL tests/virtual_disk_test.c tests/no_netplay.c)
 target_include_directories(hitz_virtual_disk_test PRIVATE "${XBOXRECOMP_DIR}/src/kernel")
 target_link_libraries(hitz_virtual_disk_test PRIVATE xboxrecomp)
-add_executable(hitz_contiguous_reclaim_test EXCLUDE_FROM_ALL tests/contiguous_reclaim_test.c)
+add_executable(hitz_contiguous_reclaim_test EXCLUDE_FROM_ALL tests/contiguous_reclaim_test.c tests/no_netplay.c)
 target_include_directories(hitz_contiguous_reclaim_test PRIVATE "${XBOXRECOMP_DIR}/src/kernel")
 target_link_libraries(hitz_contiguous_reclaim_test PRIVATE xboxrecomp)
 
@@ -202,6 +202,8 @@ endif()
 set(GAME_SOURCES
     src/main.c
     src/recomp_manual.c
+    src/lockstep.c
+    src/netplay.c
     src/hitz_nis.c
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
@@ -230,6 +232,10 @@ add_executable(${PROJECT_NAME} WIN32
     ${GAME_SOURCES}
     ${RECOMP_GEN_SOURCES}
 )
+include(cmake/core_math.cmake)
+hitz_use_exact_math(${PROJECT_NAME} src/recomp_manual.c src/hitz_nis.c ${RECOMP_GEN_SOURCES})
+include(cmake/nhl_hooks.cmake)
+nhl_hook_generated_functions("${RECOMP_GEN_SOURCES}")
 
 if(WIN32)
     if(HITZ_DEBUGKIT)
@@ -298,6 +304,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     dxguid
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
+    ws2_32                          # src/netplay.c
     # Lets the fault handler resolve the host RIP back to the generated
     # function's symbol, i.e. to the guest function that faulted.
     $<$<NOT:$<BOOL:${HITZ_PLAYER_BUILD}>>:dbghelp>

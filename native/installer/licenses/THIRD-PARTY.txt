@@ -12,6 +12,8 @@ The game and its tools include the following software. Their license texts are i
 - SMAA (the anti-aliasing shader and its lookup tables, built into the game), Jorge Jimenez,
   Jose I. Echevarria, Belen Masia, Fernando Navarro and Diego Gutierrez: MIT (SMAA-LICENSE.txt).
   Source: https://github.com/iryoku/smaa
+- CORE-MATH (exact sin, cos, tan, atan2, log2 and exp2, built into the game), the CORE-MATH authors:
+  MIT (CORE-MATH-LICENSE.txt). Source: https://gitlab.inria.fr/core-math/core-math
 - xxHash (texture hashing, built into the game), Yann Collet: BSD 2-Clause (xxHash-LICENSE.txt).
   Source: https://github.com/Cyan4973/xxHash
 

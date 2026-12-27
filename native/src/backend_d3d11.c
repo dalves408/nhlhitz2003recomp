@@ -4147,6 +4147,15 @@ static int aspect_init(void)
 #include "smaa_d3d11.inc"
 
 /* Draw r's image 4:3 into the window-sized back buffer and present. 0: not presented. */
+/* Every present but the pause menu's. While an online game races through its startup screens (netplay.c) only every
+ * 8th frame is shown, without waiting for the display: vsync would hold the race to 60 frames a second. */
+static void nhl_present(void)
+{
+    extern int netplay_fast(void);
+    static unsigned k;
+    if (netplay_fast()) { if ((++k & 7) == 0) IDXGISwapChain_Present(g.swap, 0, 0); return; }
+    IDXGISwapChain_Present(g.swap, g.vsync ? 1 : 0, 0);
+}
 static int present_aspect(RenderTarget *r)
 {
     static int nfail;
@@ -4238,7 +4247,7 @@ static int present_aspect(RenderTarget *r)
     batch_draw_immediate(g.ctx, 3, 0);
     bind_pssrv(g.ctx, 0, 1, &nos);
     bind_targets(g.ctx, 0, NULL, NULL);
-    IDXGISwapChain_Present(g.swap, g.vsync ? 1 : 0, 0);
+    nhl_present();
     s_asp_last = r;
     return 1;
 }
@@ -4265,7 +4274,8 @@ static void pace_present(void)
     LARGE_INTEGER now;
     unsigned hz = s_present_override >= 0 ? (unsigned)s_present_override : SET_FPS_HZ[s_fpsi];
     LONGLONG period;
-    if (!hz) return;
+    extern int netplay_on(void);
+    if (!hz || netplay_on()) return;   /* online, the frame boundary sets the pace (lockstep.c), the startup race included */
     if (hz > 1000) hz = 1000;
     if (!frequency.QuadPart) QueryPerformanceFrequency(&frequency);
     period = frequency.QuadPart / hz;
@@ -4427,7 +4437,7 @@ static void be_flip(void)
             dump_back();
         if (g.dump_prefix && g.dump_every && (g.flips % g.dump_every) == 0 && getenv("RECOMP_D3D11_RTDUMP") && getenv("RECOMP_D3D11_RTDUMP")[0] == '1')
             dump_rts();
-        IDXGISwapChain_Present(g.swap, g.vsync ? 1 : 0, 0);
+        nhl_present();
     }
     gpu_time_end();
     frame_csv();

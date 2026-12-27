@@ -48,6 +48,12 @@ typedef struct {
     const char* sub_posix;  /* sub-directory, POSIX slash form           */
 } path_rule;
 
+/* PROJECT OVERRIDE (NHL Hitz 2003), online play: 1 = the cache drives use Cache-Online, which src/netplay.c empties
+ * at the start of an online game on every PC. The game copies files to its cache as it first needs them and reads
+ * its clock less when they are already there, so a full cache on one PC and an empty one on the other put their
+ * clocks out of step. Set before xbox_path_init. */
+int xbox_path_online_cache;
+
 static const path_rule s_rules[] = {
     { "\\Device\\CdRom0\\",                   0, NULL,         NULL          },
     /* Saves. Titles map U: and T: themselves (XapiMapLetterToDirectory) to
@@ -388,7 +394,7 @@ static BOOL  s_initialized = FALSE;
  * child opens, while raw device opens use the memory-only disk. */
 void hitz_disk_directory(unsigned part, WCHAR out[MAX_PATH])
 {
-    const WCHAR *suffix = part >= 3 && part <= 5 ? L"\\Cache"
+    const WCHAR *suffix = part >= 3 && part <= 5 ? (xbox_path_online_cache ? L"\\Cache-Online" : L"\\Cache")
                         : part == 2 ? L"\\SystemData" : L"";
     swprintf_s(out, MAX_PATH, L"%s%s", s_save_dir, suffix);
 }
@@ -456,7 +462,7 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
      * Cheap and idempotent: SHCreateDirectoryExW builds intermediates and is
      * happy if they already exist. */
     {
-        static const WCHAR *subs[] = { L"TitleData", L"UserData", L"Cache",
+        const WCHAR *subs[] = { L"TitleData", L"UserData", xbox_path_online_cache ? L"Cache-Online" : L"Cache",
                                        L"SystemData" };
         WCHAR dir[MAX_PATH];
         SHCreateDirectoryExW(NULL, s_save_dir, NULL);
@@ -564,6 +570,7 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
             base_dir  = s_rules[i].to_save == 2 ? USER_RULE_DIR(&s_rules[i])
                       : s_rules[i].to_save     ? s_save_dir : s_game_dir;
             sub_dir   = s_rules[i].sub_win;
+            if (xbox_path_online_cache && sub_dir && !strcmp(sub_dir, "\\Cache")) sub_dir = "\\Cache-Online";
             goto translate;
         }
     }
@@ -703,7 +710,7 @@ void xbox_path_init(const char* game_dir, const char* save_dir)
      * utility-drive mount fails to read the partition table, and a title
      * that treats that as fatal quick-reboots. */
     {
-        static const char *subs[] = { "TitleData", "UserData", "Cache",
+        const char *subs[] = { "TitleData", "UserData", xbox_path_online_cache ? "Cache-Online" : "Cache",
                                       "SystemData" };
         char path[MAX_PATH];
         unsigned char sector[512];
@@ -817,6 +824,7 @@ BOOL xbox_translate_path(const char* xbox_path, xbox_host_char* host_path_buf, D
             base_dir  = s_rules[i].to_save == 2 ? USER_RULE_DIR(&s_rules[i])
                       : s_rules[i].to_save     ? s_save_dir : s_game_dir;
             sub_dir   = s_rules[i].sub_posix;
+            if (xbox_path_online_cache && sub_dir && !strcmp(sub_dir, "/Cache")) sub_dir = "/Cache-Online";
             goto translate;
         }
     }

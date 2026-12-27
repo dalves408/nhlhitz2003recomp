@@ -17,6 +17,7 @@ LICENSE_FILES = [
     ('native/installer/licenses/xxHash-LICENSE.txt', 'xxHash-LICENSE.txt'),
     ('native/third_party/SDL3-3.4.20/LICENSE.txt', 'SDL3-LICENSE.txt'),
     ('native/src/smaa/LICENSE.txt', 'SMAA-LICENSE.txt'),
+    ('native/third_party/core-math/LICENSE', 'CORE-MATH-LICENSE.txt'),
     ('tools/xboxrecomp/LICENSE', 'xboxrecomp-LICENSE.txt'),
     ('tools/xboxrecomp/NOTICE', 'xboxrecomp-NOTICE.txt'),
     ('tools/xboxrecomp/LICENSES/LGPL-2.1.txt', 'LGPL-2.1.txt'),

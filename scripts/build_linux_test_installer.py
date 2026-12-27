@@ -378,6 +378,7 @@ else: gui(b)
         smaa_license = project / 'native/src/smaa/LICENSE.txt'      # its shader and tables are built in
         (player / 'LICENSES').mkdir(exist_ok=True)
         shutil.copyfile(smaa_license, player / 'LICENSES' / 'SMAA-LICENSE.txt')
+        shutil.copyfile(project / 'native/third_party/core-math/LICENSE', player / 'LICENSES' / 'CORE-MATH-LICENSE.txt')   # built in too
         if (source / 'native/third_party/xxhash.h').is_file():
             licenses = player / 'LICENSES'
             licenses.mkdir(exist_ok=True)
