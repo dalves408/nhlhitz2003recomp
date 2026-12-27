@@ -11,8 +11,8 @@ Play on your own, with up to four controllers on one PC, or [online](#play-onlin
 
 ## Download
 
-Get the files from the [releases page](https://github.com/dalves408/nhlhitz2003recomp/releases). This page describes
-**1.0.4**; until it appears there, the newest release is 1.0.3.
+Get the files from the [releases page](https://github.com/dalves408/nhlhitz2003recomp/releases). The newest is
+[**1.0.4**](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/v1.0.4).
 
 | How you play | Download |
 | --- | --- |
