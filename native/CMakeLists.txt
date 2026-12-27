@@ -206,6 +206,7 @@ set(GAME_SOURCES
     src/netplay.c
     src/online_menu.c              # the F1 menu's ONLINE tab
     src/phone_chat.c               # its chat on a phone (a small web page, QR code)
+    src/firewall.c                 # opening Windows Firewall for them (also in config.exe)
     src/hitz_nis.c
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
@@ -257,9 +258,9 @@ if(WIN32)
     target_link_libraries(nhl_import PRIVATE bcrypt shell32)
     add_executable(nhl_texture_download installer/texture_download.c)
     target_link_libraries(nhl_texture_download PRIVATE winhttp bcrypt shell32)
-    add_executable(nhl_config WIN32 config/config.c ui/hitz_ui.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
+    add_executable(nhl_config WIN32 config/config.c ui/hitz_ui.c src/firewall.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
     target_include_directories(nhl_config PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
-    target_link_libraries(nhl_config PRIVATE user32 gdi32 shell32 msimg32 ole32 windowscodecs)
+    target_link_libraries(nhl_config PRIVATE user32 gdi32 shell32 msimg32 ole32 oleaut32 windowscodecs)
     set_target_properties(nhl_config PROPERTIES OUTPUT_NAME config)
     add_executable(hitz_player_settings_test EXCLUDE_FROM_ALL tests/player_settings_test.c)
     target_include_directories(hitz_player_settings_test PRIVATE "${XBOXRECOMP_DIR}/src/input" "${XBOXRECOMP_DIR}/include")
@@ -307,6 +308,7 @@ target_link_libraries(${PROJECT_NAME} PRIVATE
     $<IF:$<BOOL:${MINGW}>,xinput1_4,xinput>   # see src/input/CMakeLists.txt
     winmm
     ws2_32                          # src/netplay.c
+    oleaut32                        # src/firewall.c
     # Lets the fault handler resolve the host RIP back to the generated
     # function's symbol, i.e. to the guest function that faulted.
     $<$<NOT:$<BOOL:${HITZ_PLAYER_BUILD}>>:dbghelp>

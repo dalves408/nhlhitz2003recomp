@@ -1,13 +1,15 @@
 /* config.exe -- the player's settings program, installed next to the game.
  *
  * Drawn in the look of NHL Hitz 20-03's own menus and manual (ui/hitz_ui.c, shared with the game's
- * Esc and F1 overlays). Three pages:
+ * Esc and F1 overlays). Four pages:
  * Video: the same options as the game's F1 menu, so they can be set before the game runs. They are
  * saved in <install folder>\data\settings.ini, [display], and read when the game starts.
  * Controls: a keyboard remapper. Each Xbox control has a key and an alternate key, saved in
  * <install folder>\data\keymap.ini (see overrides/nhl_keymap.h).
  * Textures: switches for the hi-res texture pack (greyed out when the pack is not installed), saved in
  * settings.ini, [textures]: enabled and one key per kind of texture (rink, logos, jerseys, glow, other).
+ * Online: opens (or closes again) Windows Firewall for the game; done at once, not saved (src/firewall.c). That needs
+ * administrator rights, so this program starts itself once more with /firewall-open or /firewall-close.
  *
  * Mouse: click a tab, an arrow or a value, a switch, a key box or a button. Keyboard: Ctrl+Tab (or
  * Page Up/Down) changes page, arrows choose and change, Enter changes a key or a switch, Delete clears
@@ -23,6 +25,7 @@
 #include <string.h>
 #include "../overrides/nhl_keymap.h"
 #include "../ui/hitz_ui.h"
+#include "../src/firewall.h"
 
 /* ---- keyboard actions (shared with the game through nhl_keymap.h) ---------------------------- */
 static const char *const IDS[NHL_KEYMAP_COUNT] = {
@@ -72,8 +75,8 @@ static const VideoOpt VIDEO[NVIDEO] = {
     { "Anisotropic filter", "anisotropy",       5, T_ANISO,   V_ANISO,  0 },
 };
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_TEXTURES, PAGE_COUNT };
-static const char *const TABS[PAGE_COUNT] = { "VIDEO", "CONTROLS", "TEXTURES" };
+enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_TEXTURES, PAGE_ONLINE, PAGE_COUNT };
+static const char *const TABS[PAGE_COUNT] = { "VIDEO", "CONTROLS", "TEXTURES", "ONLINE" };
 enum { B_RESET, B_SAVE, B_CLOSE, B_COUNT };
 static const char *const B_TXT[B_COUNT] = { "RESET DEFAULTS", "SAVE", "CLOSE" };
 
@@ -274,11 +277,12 @@ static int page_rows(void)
 {
     if (s_page == PAGE_VIDEO) return NVIDEO;
     if (s_page == PAGE_CONTROLS) return NHL_KEYMAP_COUNT;
-    return 1 + NTEXCAT;
+    return s_page == PAGE_ONLINE ? 1 : 1 + NTEXCAT;
 }
 
 static int row_disabled(int row)
 {
+    if (s_page == PAGE_ONLINE) return fw_busy() || fw_state() == FW_OFF;
     if (s_page != PAGE_TEXTURES) return 0;
     if (row == 0) return !tex_usable();
     return !tex_usable() || !s_tex_on;
@@ -292,6 +296,8 @@ static void page_status(void)
         set_status("These are also in the game's F1 menu. Changes apply the next time the game starts.");
     else if (s_page == PAGE_CONTROLS)
         set_status("Click a key box (or choose it and press Enter), then press the new key. Delete clears it.");
+    else if (s_page == PAGE_ONLINE)
+        set_status("Needed only to host an online game or to chat from a phone.");
     else
         set_status(s_tex_installed ? "The hi-res pack is installed. Changes apply the next time the game starts."
                                    : "The hi-res texture pack is not installed. Run its Setup, then reopen Settings.");
@@ -303,6 +309,7 @@ static void show_page(int page)
 {
     s_page = (page + PAGE_COUNT) % PAGE_COUNT;
     s_sel = 0; s_col = 0; s_listen = 0; s_in_buttons = 0;
+    if (s_page == PAGE_ONLINE) fw_refresh();
     page_status();
 }
 
@@ -406,6 +413,55 @@ static void draw_textures(HDC dc, const RECT *a)
               "chosen here and apply the next time the game starts.", HZ_DIM);
 }
 
+static void draw_online(HDC dc, const RECT *a)
+{
+    static const char *const T[] = { "Checking ...", "Open: others can reach the game", "Closed: Windows asks when you host",
+                                     "Blocked: others cannot reach the game", "Windows Firewall is off: nothing to open" };
+    static const COLORREF C[] = { HZ_DIM, RGB(76, 200, 90), HZ_TEXT, HZ_ORANGE, HZ_TEXT };
+    int st = fw_state(), y = a->top + px(10);
+    char note[320];
+    RECT r;
+    draw_note(dc, a->left + px(8), y, a->right - px(8), y + px(56),
+              "To host an online game, or to chat from your phone, Windows Firewall must let others reach the game. "
+              "Joining a friend's game needs nothing here.", HZ_TEXT);
+    y += px(62);
+    SetRect(&r, a->left + px(8), y, a->left + px(170), y + px(30));
+    hz_text(dc, s_f.body, HZ_DIM, &r, "Windows Firewall", DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+    r.left = r.right; r.right = a->right - px(8);
+    hz_text(dc, s_f.body, C[st], &r, fw_busy() && !st ? T[0] : T[st], DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
+    y += px(42);
+    SetRect(&r, a->left + px(8), y, a->left + px(300), y + px(40));
+    hz_button(dc, &s_f, &r, fw_busy() ? "PLEASE WAIT ..." : st == FW_OPEN ? "CLOSE FIREWALL PORTS" : "OPEN FIREWALL PORTS",
+              !s_in_buttons && s_sel == 0, s_hover_row == 0);
+    add_hit(0, 2, &r);
+    y += px(56);
+    {
+        char path[MAX_PATH];
+        int port;
+        ini_path("settings.ini", path, sizeof path);
+        port = (int)GetPrivateProfileIntA("online", "port", 27620, path);
+        if (port < 1 || port > 65534) port = 27620;
+        snprintf(note, sizeof note, "Windows asks for administrator approval. The ports are for the online game (UDP %d) and, for phones "
+                 "on your own network, the chat (TCP %d). Only this game's program is let in, and changing the port later needs "
+                 "nothing more.", port, port + 1);
+    }
+    draw_note(dc, a->left + px(8), y, a->right - px(8), y + px(64), note, HZ_DIM);
+    draw_note(dc, a->left + px(8), y + px(72), a->right - px(8), a->bottom,
+              "Friends outside your home also need your router to forward the UDP port to this PC, or a VPN such as Tailscale "
+              "that you all use. Another firewall or antivirus program has its own settings. If you move the game's folder, "
+              "open the ports again.", HZ_DIM);
+}
+
+static int s_fw_asked;                              /* the change's answer goes to the status line */
+static void toggle_firewall(void)
+{
+    if (fw_busy()) return;
+    if (fw_state() == FW_OFF) { set_status("Windows Firewall is off, so there is nothing to open."); return; }
+    fw_request(fw_state() != FW_OPEN);
+    s_fw_asked = 1;
+    set_status("Waiting for administrator approval ...");
+}
+
 static void draw(HDC dc, int w, int h)
 {
     RECT all, band, panel, area, st;
@@ -445,6 +501,7 @@ static void draw(HDC dc, int w, int h)
     s_nhits = 0;
     if (s_page == PAGE_VIDEO) draw_video(dc, &area);
     else if (s_page == PAGE_CONTROLS) draw_controls(dc, &area);
+    else if (s_page == PAGE_ONLINE) draw_online(dc, &area);
     else draw_textures(dc, &area);
 
     SetRect(&st, px(20), h - px(102), w - px(20), h - px(72));
@@ -524,6 +581,7 @@ static void listen_now(void)
 static void do_reset(void)
 {
     int i;
+    if (s_page == PAGE_ONLINE) { set_status("Nothing to reset on this page."); return; }
     if (s_page == PAGE_VIDEO) {
         for (i = 0; i < NVIDEO; i++) s_vsel[i] = VIDEO[i].def;
         set_status("Default video settings restored. Click SAVE to keep them.");
@@ -562,6 +620,7 @@ static void activate(void)
 {
     if (s_page == PAGE_VIDEO) step_video(s_sel, +1);
     else if (s_page == PAGE_CONTROLS) listen_now();
+    else if (s_page == PAGE_ONLINE) toggle_firewall();
     else toggle_tex(s_sel);
 }
 
@@ -612,8 +671,18 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
     switch (m) {
     case WM_CREATE:
         s_main = h;
+        SetTimer(h, 1, 200, NULL);         /* the firewall page's background work */
         page_status();
         return 0;
+    case WM_TIMER: {
+        static unsigned rev;
+        if (fw_rev() != rev) {
+            rev = fw_rev();
+            if (!fw_busy() && s_fw_asked) { s_fw_asked = 0; set_status(fw_result()); }
+            refresh();
+        }
+        return 0;
+    }
     case WM_ERASEBKGND:
         return 1;
     case WM_PAINT: {
@@ -666,6 +735,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
             s_sel = row;
             if (s_page == PAGE_VIDEO) step_video(row, col == -1 ? -1 : +1);
             else if (s_page == PAGE_CONTROLS) { if (col == 0 || col == 1) { s_col = col; listen_now(); } }
+            else if (s_page == PAGE_ONLINE) toggle_firewall();
             else toggle_tex(row);
         }
         refresh();
@@ -775,7 +845,10 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     MSG msg;
     RECT r;
     DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX;
-    (void)prev; (void)cmd;
+    (void)prev;
+    /* started as administrator by Setup, the Settings window or the F1 menu: this one job, no window */
+    if (cmd && !strncmp(cmd, "/firewall-open", 14)) return fw_apply(1);
+    if (cmd && !strncmp(cmd, "/firewall-close", 15)) return fw_apply(0);
     /* Protect config.exe while an extractor or game update is running. */
     if (!CreateMutexA(NULL, FALSE, "Local\\NHLHitz2003Settings")) return 1;
 

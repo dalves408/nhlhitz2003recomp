@@ -117,6 +117,8 @@ Name: "{autoprograms}\{#GameShortcutName} - Collect debug files"; Filename: "{sy
 [Tasks]
 Name: "desktopicon"; Description: "Create a desktop shortcut"; Flags: unchecked
 Name: "hires"; Description: "Install the 4x hi-res texture pack (1.85 GB download if needed)"; Flags: unchecked; Check: TexturePackNeedsInstall
+; config.exe /firewall-open, as administrator (src/firewall.c); the same as the button on the Settings app's ONLINE page
+Name: "firewall"; Description: "Open Windows Firewall ports for hosting online games and phone chat (Windows asks for administrator approval)"; Flags: unchecked
 
 [InstallDelete]
 ; Migrate old installs on repair/update. Preserve the other new executable,
@@ -484,6 +486,19 @@ begin
   Result := PrepareTexturePayload(OtherBytes);
 end;
 
+{ The optional firewall task. The game works without it, so a refusal is only reported. }
+procedure OpenFirewall;
+var
+  Code: Integer;
+begin
+  WizardForm.StatusLabel.Caption := 'Opening Windows Firewall for online play...';
+  WizardForm.FilenameLabel.Caption := '';
+  if not ShellExec('runas', ExpandConstant('{app}\config.exe'), '/firewall-open', ExpandConstant('{app}'),
+                   SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    SuppressibleMsgBox('The Windows Firewall ports were not opened. The game is installed and works.' + #13#10#13#10 +
+      'To open them later, use the ONLINE page of the NHL Hitz 20-03 Settings program.', mbInformation, MB_OK, IDOK);
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 var
   Code: Integer;
@@ -523,6 +538,7 @@ begin
     end;
   end;
   if (CurStep = ssPostInstall) and GameFilesPresent(ExpandConstant('{app}')) then InstallTexturePack;
+  if (CurStep = ssPostInstall) and WizardIsTaskSelected('firewall') then OpenFirewall;
   if CurStep = ssDone then TextureFinishCacheChoice;
 end;
 

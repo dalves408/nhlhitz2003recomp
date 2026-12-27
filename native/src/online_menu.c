@@ -20,6 +20,9 @@
  * Leaving clears them, and what main.c / main_linux.c set because of them, and restarts the game offline. */
 #include "online_menu.h"
 #include "phone_chat.h"
+#ifdef _WIN32
+#include "firewall.h"
+#endif
 
 #include <ctype.h>
 #include <stdint.h>
@@ -62,7 +65,7 @@ enum { R_ROLE, R_NAME, R_PLAYERS, R_ADDR, R_PORT, R_MINE, R_STATUS, R_ROWS };
 /* the lobby page's one row */
 enum { L_MSG, L_ROWS };
 /* buttons */
-enum { B_NONE, B_FIND, B_ENTER, B_START, B_LEAVE, B_PHONE, B_CLOSE };
+enum { B_NONE, B_FIND, B_ENTER, B_START, B_LEAVE, B_PHONE, B_FIREWALL, B_CLOSE };
 
 /* Not Pro's 47610, so both games can have a lobby open on one PC; and below 32768, where neither Windows, Linux nor WSL
  * (mirrored networking claims a block of 4,096 ports while it runs, 47610 among them) hands out ports by itself. */
@@ -83,6 +86,11 @@ static char s_msg[160], s_mine[160], s_status[160], s_chat[OM_MSG_MAX + 1];
 static unsigned s_rev = ~0u;
 /* the phone chat (phone_chat.c): the card, its QR code */
 static int s_phone, s_qr_n;
+#ifdef _WIN32
+/* Windows Firewall (firewall.c): OPEN FIREWALL is offered while it keeps others out of the game */
+static int s_fw, s_fw_asked;
+static unsigned s_fw_rev;
+#endif
 static unsigned char s_qr[41 * 41];
 static char s_qr_for[128], s_phone_note[128];
 static unsigned s_phone_sig;
@@ -106,7 +114,13 @@ static int buttons(int *b)
     int n = 0;
     if (netplay_on()) b[n++] = B_LEAVE;
     else if (lobby()) { if (netplay_lobby_host()) b[n++] = B_START; b[n++] = B_LEAVE; }
-    else { if (s_role) b[n++] = B_FIND; b[n++] = B_ENTER; }
+    else {
+        if (s_role) b[n++] = B_FIND;
+        b[n++] = B_ENTER;
+#ifdef _WIN32
+        if (s_fw == FW_CLOSED || s_fw == FW_BLOCKED) b[n++] = B_FIREWALL;
+#endif
+    }
     if (lobby()) b[n++] = B_PHONE;
     b[n++] = B_CLOSE;
     return n;
@@ -411,6 +425,9 @@ void om_open(void)
     s_rev = ~0u;
     if (!netplay_local_addrs(s_mine, sizeof s_mine)) snprintf(s_mine, sizeof s_mine, "None found");
     netplay_status(s_status, sizeof s_status);
+#ifdef _WIN32
+    fw_refresh();
+#endif
 }
 
 /* PHONE (the button, or a controller's Y): the first time starts the phone chat */
@@ -445,6 +462,22 @@ int om_tick(void)
 {
     char now[sizeof s_status];
     int changed = 0;
+#ifdef _WIN32
+    if (fw_rev() != s_fw_rev) {
+        int kind = button_at(s_sel);
+        s_fw_rev = fw_rev();
+        if (!fw_busy()) {
+            s_fw = fw_state();
+            if (s_fw_asked) {
+                s_fw_asked = 0;
+                snprintf(s_msg, sizeof s_msg, "%s", fw_result());
+                fprintf(stderr, "[ONLINE] firewall: %s (state %d)\n", s_msg, s_fw);
+            }
+            if (kind) { sel_button(B_ENTER); sel_button(kind); }   /* the button may have come or gone: keep the cursor's */
+        }
+        changed = 1;
+    }
+#endif
     if (s_searching) {
         char a[OM_ADDR_MAX + 1];
         if (netplay_find_result(a, sizeof a, s_msg, sizeof s_msg) != 1) {
@@ -480,6 +513,7 @@ static const char *help(void)
     case B_START: return netplay_lobby_state() == LB_TOGETHER ? "Every player's game restarts into the online game" : "Wait for a friend to join first";
     case B_LEAVE: return on ? "Restarts the game offline" : "Back to the online settings";
     case B_PHONE: return s_phone ? "Back to the messages.   The phone stays connected" : "Read and write the chat on your phone.   Controller: Y";
+    case B_FIREWALL: return "Lets friends and your phone reach this PC's game.   Windows asks for approval";
     case B_CLOSE: return on ? "The online game goes on" : lobby() ? "The lobby stays open while you play" : "Saved at once";
     }
     if (lobby()) return "Type and press Enter.   Controller: Left / Right picks a message, A sends it";
@@ -506,6 +540,7 @@ void om_fill(OmPage *p)
                       : b[i] == B_ENTER ? (s_role ? "JOIN LOBBY" : "OPEN LOBBY")
                       : b[i] == B_START ? (netplay_lobby_starting() ? "STARTING ..." : "START GAME")
                       : b[i] == B_LEAVE ? (on ? "LEAVE ONLINE" : "LEAVE LOBBY")
+                      : b[i] == B_FIREWALL ? "OPEN FIREWALL"
                       : b[i] == B_PHONE ? (s_phone ? "HIDE CODE" : "PHONE CHAT") : "CLOSE MENU";
     p->nbuttons = n;
     p->sel = s_sel;
@@ -600,6 +635,14 @@ static int press(int kind)
     case B_START: if (!netplay_lobby_go() && !netplay_lobby_starting()) snprintf(s_msg, sizeof s_msg, "Nobody is in the lobby yet."); break;
     case B_LEAVE: leave(); break;
     case B_PHONE: phone_toggle(); break;
+#ifdef _WIN32
+    case B_FIREWALL:
+        if (fw_busy()) break;
+        fw_request(1);
+        s_fw_asked = 1;
+        snprintf(s_msg, sizeof s_msg, "Waiting for administrator approval ...");
+        break;
+#endif
     case B_CLOSE: return OM_CLOSE;
     }
     return OM_STAY;
