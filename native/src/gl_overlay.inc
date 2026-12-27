@@ -466,6 +466,7 @@ static void ov_open(int m){if(!ov_mode){ov_paused=!netplay_on();if(ov_paused){xb
     ov_mode=m;ov_qsel=0;ov_armed=0;if(m==2){ov_sel=0;ov_set_page(netplay_on()||netplay_lobby_state()?1:ov_page);}nhl_input_block=1;}
 static void ov_close(void){if(ov_mode){if(ov_paused){xa2_set_muted(0);xbox_time_pause_end();}ov_paused=0;fprintf(stderr,"[GL-OVERLAY] resume\n");}ov_mode=0;nhl_input_block=0;next_present_ns=0;}
 static void ov_quit(const char *why){fprintf(stderr,"[GL-OVERLAY] quit: %s\n",why);fflush(stderr);exit(0);}
+extern unsigned char hitz_fd_inherited[1024];   /* main_linux.c */
 static void ov_restart(void)
 {   /* settings.ini is written on every change; shut down like exit() would, then exec ourselves */
     char *buf=NULL;size_t n=0,cap=0;FILE *f=fopen("/proc/self/cmdline","rb");
@@ -476,9 +477,10 @@ static void ov_restart(void)
     fprintf(stderr,"[GL-OVERLAY] restart: relaunching %s\n",av[0]);fflush(stdout);fflush(stderr);
     hitz_gl_pack_shutdown();hitz_linux_performance_shutdown();
     /* The game's other threads run on until the exec (sound, pads, files): take only the window away here, not SDL's
-     * sound under the sound thread, and let the exec close every file at once. */
+     * sound under the sound thread, and let the exec close every file at once. Not the ones that were open before
+     * we started: an AppImage stays mounted only while its pipe is open, and we run from inside it. */
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
-    for(int fd=3;fd<1024;fd++){int fl=fcntl(fd,F_GETFD);if(fl>=0)fcntl(fd,F_SETFD,fl|FD_CLOEXEC);}
+    for(int fd=3;fd<1024;fd++){int fl=fcntl(fd,F_GETFD);if(fl>=0&&!hitz_fd_inherited[fd])fcntl(fd,F_SETFD,fl|FD_CLOEXEC);}
     if(ov_cwd[0]&&chdir(ov_cwd)){}
     for(int i=0;i<env_injected_n;i++)unsetenv(env_injected[i]);   /* child re-reads settings.ini */
     execv("/proc/self/exe",av);

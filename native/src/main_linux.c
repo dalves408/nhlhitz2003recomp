@@ -83,8 +83,11 @@ static const char *netplay_pad_count(void)
     return last <= 1 ? "2" : last == 2 ? "2" : last == 3 ? "3" : "4";
 }
 
+unsigned char hitz_fd_inherited[1024];   /* files open before the game started; kept open by a restart */
+
 int main(int argc, char **argv)
 {
+    for(int fd=3;fd<1024;fd++)hitz_fd_inherited[fd]=fcntl(fd,F_GETFD)>=0;
     if(argc==2&&!strcmp(argv[1],"--build-info")){
         printf("{\"guest_opt_level\":%d}\n",HITZ_GUEST_OPT_LEVEL);return 0;
     }
