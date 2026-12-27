@@ -1,8 +1,63 @@
 # NHL Hitz 20-03 1.0.4 (Windows and Linux)
 
-One version number for both platforms; Linux files keep the `-linux` label where they have one.
+Online play for up to four players, chat from your phone, every controller you plug in, and a new look. One version
+number for Windows and Linux. You need your own copy of NHL Hitz 20-03 (Xbox, USA); no game files are included.
 
-## What changed
+## Highlights
+
+- **Play online**, up to four players on up to four PCs, Windows and Linux together, with a lobby and chat.
+- **Chat from your phone:** scan a QR code; there is no app to install.
+- **Up to four controllers:** Xbox, PlayStation, Switch and most others, with rumble. 1.0.3 only used one.
+- **Open the Windows Firewall ports** for hosting from Setup, Settings or the F1 menu.
+- **A new look** for Setup, Settings and the in-game menus, and **SMAA Ultra** anti-aliasing with one On/Off switch.
+- **Portable:** saves, settings and logs are in the game's own `data` folder. Every launch keeps a log.
+- **Linux: one AppImage** with everything inside, on systems from Ubuntu 22.04 on.
+
+## Updating from 1.0.3 or earlier
+
+Run the new Setup (Windows) or open the new AppImage (Linux) and choose the folder the game is in. Game files, saves and
+settings are kept, and you do not need your disc. The first start moves saves and settings into the game's `data` folder.
+RecompLauncher on Linux asks for the disc image once more.
+
+## Play online
+
+1. Everyone installs 1.0.4: the lobby only accepts the same version.
+2. In the game, press **F1** and choose the **ONLINE** tab. Set your name and **Players on this PC** (1 to 3).
+3. One player sets **Play as** to **Host** and chooses **OPEN LOBBY**. The host is player 1.
+4. The others set **Play as** to **Join a friend**, use **FIND HOST** or type the host's address, and choose **JOIN LOBBY**.
+5. When everyone is there, the host chooses **START GAME**. Every game restarts into the online game.
+
+The host's saves are used, and the guests' own saves are not touched. F1 does not pause an online game; **LEAVE ONLINE** on
+the same tab goes back to playing offline.
+
+- **Firewall (Windows):** only the host, and anyone using phone chat, needs it open. Tick the box in Setup, or use
+  **OPEN FIREWALL PORTS** on the Settings program's ONLINE page (**OPEN FIREWALL** in the F1 menu), or choose **Allow** when
+  Windows asks.
+- **Over the internet:** the host's router must forward UDP port **27620** to their PC, or everyone joins the same VPN, such
+  as Tailscale. Joining needs nothing. **Internet play has not been tested yet**; home-network play has.
+- **Speed:** all PCs run the match together, so the slowest one sets the pace.
+- **When a connection drops,** a screen counts the wait and lets you keep waiting, play on or leave.
+- **Phone chat:** in the lobby or the online game choose **PHONE CHAT** (or press **Y** on a controller) and scan the code. The
+  phone must be on the same network as the PC.
+
+## What changed, in detail
+
+**Online play**
+- Every PC runs the whole game and only the controllers' input travels, so nothing is streamed. The PCs stay in step frame by
+  frame; Windows and Linux compute exactly the same thing thanks to [CORE-Math](https://gitlab.inria.fr/core-math/core-math)
+  (MIT, built in) in place of each system's own sine, cosine and similar functions.
+- The PCs compare notes as they play. The log (`data/logs/play.log`) says when they disagree.
+- UDP port 27620, changeable on the ONLINE tab. FIND HOST looks on the home network and on VPNs such as Tailscale and NetBird.
+- Phone chat is a small web page served by the game on the next port up (TCP 27621), only while you use it. Its link carries
+  a random code, and requests without that code are refused.
+
+**Windows Firewall**
+- The Setup box is unticked by default. Windows asks for administrator approval, because only an administrator may change
+  the firewall; the game itself never runs as administrator.
+- Two rules for this game's program only: UDP for the online game, and TCP from the local network for phone chat. They cover
+  public networks too, since Windows often marks a home network as public. An old rule that blocks the game is switched off.
+- **CLOSE FIREWALL PORTS** in Settings takes them away. Do that before you delete or move the game's folder.
+- Routers and other firewall or antivirus programs are not changed.
 
 **A new look, in the style of the game** (as Halo 2 Recomp did with its manuals): Settings (config.exe), the
 in-game Esc and F1 menus and Setup now share one look taken from NHL Hitz 20-03's menus, manual and cover -- the
@@ -29,7 +84,6 @@ game. On Linux the AppImage's Setup, Settings and F1 menu use the same art and c
   so with two pads connected only the first one SDL found worked. When the pad on port 1 is unplugged, the next
   connected pad moves into port 1. `RECOMP_USB_HOTPLUG=0` or a fixed `RECOMP_USB_PADS` restores the old behaviour.
 - Hold Back (Share) and press Start (Options) opens the settings menu on Linux too, as on Windows.
-
 - This answers the 1.0.3 report "only one controller works" (Xbox, DualSense and Steam controllers tried): 1.0.3
   gave the game a single controller port, whatever was plugged in.
 - Slow starts: the game's controllers (and the keyboard, which shares port 1) are given 120 s to start instead of
@@ -96,7 +150,7 @@ put beside Setup is never deleted.
 - Windows: the Esc/F1 overlay window is recreated if its owner is no longer the game window, so it can no longer
   stay invisible while the game is paused.
 - Linux: the mouse pointer is hidden over the game (and locked to the window in full screen).
-- `main` did not build on Windows after the Linux merge (POSIX `clock_gettime`/`nanosleep` in shared code); the
+- Building from source: `main` did not build on Windows after the Linux merge (POSIX `clock_gettime`/`nanosleep` in shared code); the
   idle-wait and profiling timers now have Windows versions.
 - Debug builds: `[RUMBLE] guest report ... -> host rc`, `[PAD-PERF]` and `[OVERLAY]` logging.
 
@@ -104,10 +158,10 @@ put beside Setup is never deleted.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.4.exe` | `7f54367992c847243062a555d2b7e403863e4a78a73cc67db51815a3561af2ed` |
-| `NHLHitz2003-1.0.4-Windows-x64.zip` | `be835365a12ab9cb537e00aa6f8a70224a7d5811776dff32fc872dd01e1a57e1` |
-| `NHLHitz2003-1.0.4-Linux-x64.AppImage` | `3a6b21b861e720bfefd7d03df1c53d00833a84f28ab508b19c6952fe7c9cd47c` |
-| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | `b810d10d464d759134d46f06863b4806675a1718744b353f1d16e126dad52155` |
+| `NHLHitz2003-Setup-1.0.4.exe` | filled in with the final build |
+| `NHLHitz2003-1.0.4-Windows-x64.zip` | filled in with the final build |
+| `NHLHitz2003-1.0.4-Linux-x64.AppImage` | filled in with the final build |
+| `NHLHitz2003-1.0.4-Linux-x64.tar.gz` | filled in with the final build |
 
 Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json`.
 The AppImage runs on its own: it needs x86-64 Linux with glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora 36,
@@ -131,14 +185,27 @@ removes the scripts and other program files an older Setup left (only files stil
 import the game into its data folder and starts it with `--play`. Everywhere else saves, settings and logs go to
 `<game folder>/data`.
 
-**Licenses:** Windows Setup and the ZIP now install a `LICENSES` folder (SDL3, SMAA, xxHash, xboxrecomp), as the
+**Licenses:** Windows Setup and the ZIP now install a `LICENSES` folder (SDL3, SMAA, CORE-Math, xxHash, xboxrecomp), as the
 AppImage already had.
 
 Setup is unsigned: Windows SmartScreen may stop it; choose **More info**, then **Run anyway**.
 
 ## Validation
 
-Done on the build PC:
+Online play, 2026-12-27, with test packages of the same source (the Windows ZIP's game and the AppImage) unless noted:
+- AppImage host on a laptop (Nobara 44) and the Windows game on another PC, over the home network: lobby, restart, saves sent
+  over, and a match of 5,880 frames in step, apart from three single-frame differences that cleared themselves.
+- Four players, development and release builds: four copies on one PC, and three copies on two PCs with two players sharing
+  one. A PC cut off in the middle and a player leaving were handled as described above.
+- The longest match so far was about a minute and a half of play.
+- Phone chat: the QR codes from the Windows and Linux screens decode; a script acting as the phone sent and read messages over the
+  network, before and after the restart; a wrong code is refused.
+- Fixed on the way: starting an online game from the AppImage crashed, because the restart unmounted the AppImage it was
+  running from.
+- Firewall: opening and closing from Settings, with approval, added exactly the two rules and removed them again
+  (checked in Windows' own firewall log).
+
+Done on the build PC, for the rest of 1.0.4:
 - Builds: Windows release (`NHL_RELEASE=ON`, SDL3), Windows debug kit, Windows developer build, Linux SDL3 and
   Linux SDL2 (`-DHITZ_SDL3=OFF`), all without errors.
 - `recomplauncher.json` for Windows and Linux: 0 errors against the official schema.
@@ -185,6 +252,8 @@ Added 2026-12-27, with the packages listed above or the same source:
   nothing newer than glibc 2.35.
 
 Not yet tested (needs real hardware or a test PC):
+- Online over the internet, a full online match, and phone chat with a real phone.
+- The firewall box in Setup and the F1 button through to the end, and switching off an old rule that blocks the game.
 - An Xbox pad and a PlayStation pad on Windows: menus, rumble, unplug/replug, F1 and Back+Start.
   Open from the first test (XInput + SDL build): no rumble felt from a PlayStation 4 pad until Vibration was
   turned off and on again, and none at all from an Xbox pad. The game sends the rumble (see above); the

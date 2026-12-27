@@ -1,13 +1,18 @@
 # NHL Hitz 20-03 — Static Recompilation for Windows and Linux
 
+[![Join the Discord](https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white)](https://discord.gg/3PEbG27wYU)
+
 A native port of the original Xbox **NHL Hitz 20-03 (USA)**. The game's x86 executable (`default.xbe`) is
 statically recompiled to C. Windows uses D3D11, XAudio2 and SDL3 (controllers). Linux uses OpenGL and SDL3.
 
 <a href="https://recomplauncher.com/game/nhlhitz2003recomp"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" alt="Get it on RecompLauncher" height="48"></picture></a>
 
-## Download 1.0.4
+Play on your own, with up to four controllers on one PC, or [online](#play-online) with Windows and Linux players together.
 
-Get the appropriate package from the [1.0.4 release](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/v1.0.4).
+## Download
+
+Get the files from the [releases page](https://github.com/dalves408/nhlhitz2003recomp/releases). This page describes
+**1.0.4**; until it appears there, the newest release is 1.0.3.
 
 | How you play | Download |
 | --- | --- |
@@ -16,47 +21,61 @@ Get the appropriate package from the [1.0.4 release](https://github.com/dalves40
 | RecompLauncher on Windows | `NHLHitz2003-1.0.4-Windows-x64.zip` |
 | RecompLauncher on Linux | the same AppImage (the launcher picks it; the `.tar.gz` holds a copy) |
 
-Version **1.0.4** (one version number for Windows and Linux):
+- **Windows:** Setup is unsigned. If Windows SmartScreen stops it, choose **More info**, then **Run anyway**.
+- **Linux:** make the AppImage executable, then open it. It needs x86-64, glibc 2.35 or newer (Ubuntu 22.04, Debian 12, Fedora
+  36, SteamOS 3.5 and later) and an OpenGL 3.3 driver.
+- **Updating:** choose the folder the game is already in. Game files, saves and settings are kept.
+- **Hi-res textures** are optional: tick the box in Setup, or use the
+  [separate texture add-on](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/texture-pack-v1.0.1) for Windows.
 
-- **More controllers.** Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch and most other pads work,
-  can be plugged in while the game runs, and rumble. Every pad is read through SDL3 on both platforms
-  (`SDL3.dll` is installed beside the game on Windows; the Linux AppImage includes it).
-  Hold Back (Share) and press Start (Options) to open the settings menu, like F1.
-- **Up to four controllers.** Each pad you connect gets its own port in the game; 1.0.3 only had port 1.
-- **Logs.** Every launch writes `data\logs\play.log`; the nine before it are kept with their dates, and a crash adds
-  a small `.dmp` file. When you report a problem, attach the newest files from that folder.
-- **VSync on by default** for new installs: without it a fast camera pan judders. A setting you already chose
-  is kept.
-- **Portable.** Everything is in the install folder: saves, settings, the keymap, logs and caches are in its
-  `data` folder. There is no uninstaller and no entry in Windows' Installed Apps; delete the folder to remove the game.
-  The first time 1.0.4 starts, saves and settings an older version kept in `%LOCALAPPDATA%\NHLHitz2003` (Linux:
-  `~/.local/share/nhlhitz2003`) are moved into `data`. When a file is in both places the newer copy wins and the
-  older one goes to `data\old-appdata-backup` (Linux: `data/old-folder-backup`); nothing is deleted. If the
-  install folder cannot be written (for example under Program Files), Windows falls back to the old folder.
-- **Fixes:** the Esc and F1 overlays are recreated if the game window changed, so they can no longer stay
-  invisible while the game is paused. On Linux the mouse pointer is hidden over the game.
+## New in 1.0.4
 
-Setup is unsigned: if Windows SmartScreen stops it, choose **More info**, then **Run anyway**.
+- **Online play** for up to four players, with a lobby, chat and [chat from your phone](#chat-from-your-phone).
+- **Up to four controllers.** Xbox, PlayStation (DualShock 4, DualSense), Nintendo Switch and most other pads work, each on its
+  own port, and can be plugged in while the game runs. 1.0.3 only had port 1.
+- **A new look** for Setup, Settings and the in-game menus.
+- **SMAA Ultra** anti-aliasing, On or Off, replaces MSAA.
+- **VSync on by default** for new installs: without it a fast camera pan judders. A setting you already chose is kept.
+- **Portable.** Saves, settings, the keymap, logs and caches are in the install folder's `data` folder. There is no uninstaller;
+  delete the folder to remove the game. The first start moves saves and settings there from where older versions kept them.
+- **Logs.** Every launch writes `data\logs\play.log`; the nine before it are kept, and a crash on Windows adds a small `.dmp`
+  file. When you report a problem, attach the newest files from that folder.
 
-Windows 1.0.3 fixes in-match controller rumble and the audio mix for skates,
-hits, and puck sounds. Setup skips downloading the current texture pack when
-it is already installed. Linux 1.0.3 is the first public Linux build. Make the
-AppImage executable, then open it. Setup can reuse valid game files and existing
-textures, and adds separate Play and Settings menu entries. Fresh settings
-start fullscreen at 1× scale with the original 4:3 aspect ratio and a 60 FPS
-cap. Existing settings are preserved.
+More in the [1.0.4 release notes](docs/RELEASE-1.0.4.md). Older versions: [1.0.3](docs/RELEASE-1.0.3.md),
+[1.0.2](docs/RELEASE-1.0.2.md), [1.0.1](docs/RELEASE-1.0.1.md). For the launcher packages, see the
+[RecompLauncher integration guide](docs/RECOMPLAUNCHER.md).
 
-Both RecompLauncher packages include a manifest for direct Play, settings, and
-headless game-data import. See the [RecompLauncher integration guide](docs/RECOMPLAUNCHER.md)
-and the [1.0.3 release notes](docs/RELEASE-1.0.3.md) for requirements and details.
+## Play online
 
-Windows **1.0.2** adds an optional hi-res texture download in Setup, resumable
-downloads with size/speed statistics, a Textures tab in Settings, F8 texture
-toggling at 2x+ scale, and Windows idle display/sleep prevention. See the
-[1.0.2 release notes](docs/RELEASE-1.0.2.md). The public installer contains no
-debug kit or original game data and preserves settings and saves. The separate
-[4x texture addon](https://github.com/dalves408/nhlhitz2003recomp/releases/tag/texture-pack-v1.0.1)
-uses the same shared download as game Setup.
+Up to four players on up to four PCs, Windows and Linux in any mix; up to three can share one PC. Every PC runs the whole
+game and only the controllers' input travels, so nothing is streamed.
+
+1. Everyone installs the same version, then presses **F1** in the game and chooses the **ONLINE** tab.
+2. Set your name and **Players on this PC**, with one controller for each.
+3. One player sets **Play as** to **Host** and chooses **OPEN LOBBY**.
+4. The others set **Play as** to **Join a friend**, use **FIND HOST** or type the host's address, and choose **JOIN LOBBY**.
+5. When everyone is there, the host chooses **START GAME**. Every game restarts into the online game.
+
+The host is player 1 and their saves are used; the guests' own saves are not touched. F1 does not pause an online game.
+**LEAVE ONLINE** on the same tab goes back to playing offline.
+
+**Windows Firewall:** hosting and phone chat need it open; joining does not. Any one of these does it:
+- tick **Open Windows Firewall ports** in Setup;
+- choose **OPEN FIREWALL PORTS** on the ONLINE page of the Settings program (the same button closes them again);
+- choose **OPEN FIREWALL** on the ONLINE tab of the F1 menu;
+- choose **Allow** when Windows asks.
+
+**Over the internet:** the host's router must forward **UDP port 27620** to their PC (the port can be changed on the ONLINE tab),
+or everyone joins the same VPN, such as [Tailscale](https://tailscale.com). Play on a home network is tested; internet play
+is new and has not been tested yet, so please report how it goes.
+
+**If it is slow or stops:** the slowest PC sets the pace for everyone. When a connection drops, a screen shows the wait and
+lets you keep waiting, play on or leave.
+
+### Chat from your phone
+
+In the lobby or an online game choose **PHONE CHAT**, or press **Y** on a controller, and scan the QR code with your phone's
+camera. The chat opens in the phone's browser. The phone must be on the same network as the PC.
 
 **No game data is included.** You need your own legally owned copy of the game (Title ID `0x4D57000B`). The ISO, its
 extracted files, the XBE and the C generated from it are never committed.
@@ -146,6 +165,8 @@ plugged in or removed while the game runs, and rumble. Keyboard:
 - [xboxrecomp](https://github.com/sp00nznet/xboxrecomp) by sp00nznet (MIT; the APU and NV2A components derive from
   [xemu](https://github.com/xemu-project/xemu), LGPL-2.1+). Files in `native/overrides/` are modified copies of
   toolkit files and keep their licenses.
+- [CORE-Math](https://gitlab.inria.fr/core-math/core-math) (MIT): correctly rounded math, so every PC in an online game agrees.
+- [SMAA](https://github.com/iryoku/smaa) (MIT) and [SDL3](https://www.libsdl.org) (zlib).
 - NHL Hitz 2003 is © Midway. This project is not affiliated with or endorsed by Midway, the NHL or Microsoft, and it
   distributes no game code or assets.
 
