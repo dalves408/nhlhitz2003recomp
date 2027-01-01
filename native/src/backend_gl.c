@@ -34,9 +34,9 @@ typedef struct { float p[4],color[4],d1[4],tc[4][4],fog; } Vertex;
 static SDL_Window *window;
 static SDL_GLContext context;
 static GLuint program,vao,gpu_vao,vbo,white;
-static const char *const uniform_names[]={"surf","zscale","atest","afunc","aref","use_rc","hdr","hdr2","fogc","stg","uvs","tx0","tx1","tx2","tx3","gaa","gfogmode","gfpx","gfpy","gindexed","wide","iceclear"};
-typedef struct {GLuint id,vs;int generic;uint32_t key[36];GLint locations[22];
-    uint8_t uniform_valid[22];uint32_t uniform_words[22][64];} ShaderProgram;
+static const char *const uniform_names[]={"surf","zscale","atest","afunc","aref","use_rc","hdr","hdr2","fogc","stg","uvs","tx0","tx1","tx2","tx3","gaa","gfogmode","gfpx","gfpy","gindexed","wide","iceclear","rbase"};
+typedef struct {GLuint id,vs;int generic;uint32_t key[36];GLint locations[23];
+    uint8_t uniform_valid[23];uint32_t uniform_words[23][64];} ShaderProgram;
 static ShaderProgram programs[512],*active_program;
 static unsigned program_count;
 static unsigned programs_at_last_flip;
@@ -101,7 +101,7 @@ static void resolve(Target *r)
 }
 static void fatal(const char *what)
 { fprintf(stderr,"[GL-FATAL] %s: %s\n",what,SDL_GetError()); exit(1); }
-enum { U_SURF,U_ZSCALE,U_ATEST,U_AFUNC,U_AREF,U_USE_RC,U_HDR,U_HDR2,U_FOGC,U_STG,U_UVS,U_TX0,U_TX1,U_TX2,U_TX3,U_GAA,U_GFOGMODE,U_GFPX,U_GFPY,U_GINDEXED,U_WIDE,U_CLEAR };
+enum { U_SURF,U_ZSCALE,U_ATEST,U_AFUNC,U_AREF,U_USE_RC,U_HDR,U_HDR2,U_FOGC,U_STG,U_UVS,U_TX0,U_TX1,U_TX2,U_TX3,U_GAA,U_GFOGMODE,U_GFPX,U_GFPY,U_GINDEXED,U_WIDE,U_CLEAR,U_RBASE };
 static GLint uniform_change(unsigned i,const void *value,unsigned words)
 {
     GLint location=active_program->locations[i];if(location<0)return -1;
@@ -144,8 +144,11 @@ static ShaderProgram *make_program(const char *source,GLuint vs)
     glLinkProgram(p->id);GLint ok;glGetProgramiv(p->id,GL_LINK_STATUS,&ok);
     if(!ok){char log[8192];glGetProgramInfoLog(p->id,sizeof(log),NULL,log);fprintf(stderr,"[GL-LINK] %s\n",log);exit(1);}
     glDeleteShader(fs);glUseProgram(p->id);program=p->id;
-    for(unsigned i=0;i<22;i++)p->locations[i]=glGetUniformLocation(p->id,uniform_names[i]);
+    for(unsigned i=0;i<23;i++)p->locations[i]=glGetUniformLocation(p->id,uniform_names[i]);
     for(int i=0;i<4;i++)glUniform1i(p->locations[11+i],i);
+#ifdef HITZ_GLES
+    if(vs!=vertex_shader)glUniform1i(glGetUniformLocation(p->id,"rbt"),7);   /* HITZ_RAW_UNIT, gl_gpu_vertex.inc */
+#endif
     return p;
 }
 static void prewarm_note_program(const uint32_t *key,GLuint vs);
@@ -177,10 +180,22 @@ static void init(void)
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MAJOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,3);
     SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_CORE);
+#ifdef HITZ_GLES
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_PROFILE_MASK,SDL_GL_CONTEXT_PROFILE_ES);
+    SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,2);
+    SDL_GL_SetAttribute(SDL_GL_RED_SIZE,8);SDL_GL_SetAttribute(SDL_GL_GREEN_SIZE,8);SDL_GL_SetAttribute(SDL_GL_BLUE_SIZE,8);
+    SDL_GL_SetAttribute(SDL_GL_DEPTH_SIZE,0);SDL_GL_SetAttribute(SDL_GL_STENCIL_SIZE,0);   /* only shown on: the game draws to its own targets */
+#endif
     SDL_GL_SetAttribute(SDL_GL_DOUBLEBUFFER,1);
     window=SDL_CreateWindow("NHL Hitz 20-03",SDL_WINDOWPOS_CENTERED,
         SDL_WINDOWPOS_CENTERED,960,720,SDL_WINDOW_OPENGL|SDL_WINDOW_RESIZABLE);
+#ifdef HITZ_GLES
+    if(window&&!(context=SDL_GL_CreateContext(window)))SDL_GL_SetAttribute(SDL_GL_CONTEXT_MINOR_VERSION,1);   /* gl_es.c fills in from extensions */
+    if(!window || (!context&&!(context=SDL_GL_CreateContext(window))))fatal("OpenGL ES 3.1 window");
+    if(!hitz_es_ready())fatal("this graphics driver has no buffer textures");
+#else
     if(!window || !(context=SDL_GL_CreateContext(window)))fatal("OpenGL window");
+#endif
     ov_settings_load();   /* JOJO item 14: settings.ini fills in unset RECOMP_* */
     /* JOJO item 9: RECOMP_GL_FULLSCREEN=1 starts in desktop fullscreen (same as F11). */
     {const char *fs=getenv("RECOMP_GL_FULLSCREEN");if(fs&&fs[0]=='1'){SDL_SetWindowFullscreen(window,SDL_WINDOW_FULLSCREEN_DESKTOP);fprintf(stderr,"[GL] fullscreen (desktop)\n");}}

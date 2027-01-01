@@ -17,7 +17,7 @@
     precise vec3 eye=vec3(dot(K(4u).xyz,p.xyz)+K(4u).w,dot(K(5u).xyz,p.xyz)+K(5u).w,dot(K(6u).xyz,p.xyz)+K(6u).w);
     precise vec3 normal=vec3(dot(K(4u).xyz,nr),dot(K(5u).xyz,nr),dot(K(6u).xyz,nr));
     float nl=length(normal); if(nl>1e-8) normal/=nl;
-    if(opts.w!=0u && dot(normal,eye)>0u) normal=-normal;
+    if(opts.w!=0u && dot(normal,eye)>0.0) normal=-normal;
     uint es=opts.y&3u, am=(opts.y>>2u)&3u, ds=(opts.y>>4u)&3u;
     vec3 ec=es==1u ? vc.xyz : sc.xyz, ac=am==1u ? vc.xyz : sc.xyz;
     vec3 em=K(8u).xyz;
@@ -31,7 +31,7 @@
       else {
         light=vec3(K(b+5u).w,K(b+6u).x,K(b+6u).y)-eye;
         float dist=length(light), range=K(b+2u).y;
-        if(dist>range && range>0u) continue; if(dist>1e-8) light/=dist;
+        if(dist>range && range>0.0) continue; if(dist>1e-8) light/=dist;
         att=K(b+6u).z+K(b+6u).w*dist+K(b+7u).x*dist*dist; att=att>1e-8?1.0/att:1.0;
       }
       float ndl=max(0.0,dot(normal,light));

@@ -770,6 +770,7 @@ static int sv_unpack(void)
 
 /* The save folder this game uses (main.c / main_linux.c, before the game starts). Host: its saves are
  * packed for the guest. Guest: `dir` becomes <dir>-Online, emptied for the host's saves. */
+int netplay_on(void);
 void netplay_save_dir(char *dir, size_t n)
 {
     extern int xbox_path_online_cache;   /* kernel_path.c */

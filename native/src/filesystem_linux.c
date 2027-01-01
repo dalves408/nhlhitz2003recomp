@@ -23,14 +23,23 @@ static int raw_partition(const char *path)
     if(strlen(name)==14&&!strncasecmp(name,"Partition",9)&&name[9]>='0'&&name[9]<='5'&&!strcasecmp(name+10,".img"))return name[9]-'0';
     return -1;
 }
+#ifdef __ANDROID__
+static char raw_paths[6][PATH_MAX];
+#endif
 static int raw_fd(int part)
 {
     pthread_mutex_lock(&raw_lock);
     if(raw_fds[part]<0){
         static const uint64_t sectors[]={0x009c4800ull,0x00465400ull,0x000fa000ull,0x00177000ull,0x00177000ull,0x00177000ull};
         char name[32];snprintf(name,sizeof(name),"hitz-partition-%d",part);
+#ifdef __ANDROID__     /* an app may not open a memfd a second time: a sparse file in its private folder, new at each start */
+        const char *d=getenv("HITZ_PRIVATE_DIR");snprintf(raw_paths[part],sizeof(raw_paths[part]),"%s/%s",d?d:".",name);
+        int fd=open(raw_paths[part],O_RDWR|O_CREAT|O_TRUNC|O_CLOEXEC,0600);
+        if(fd>=0&&ftruncate(fd,(off_t)(sectors[part]*512))){close(fd);fd=-1;}
+#else
         int fd=memfd_create(name,MFD_CLOEXEC|MFD_ALLOW_SEALING);
         if(fd>=0&&(ftruncate(fd,(off_t)(sectors[part]*512))||fcntl(fd,F_ADD_SEALS,F_SEAL_GROW|F_SEAL_SHRINK|F_SEAL_SEAL))){close(fd);fd=-1;}
+#endif
         raw_fds[part]=fd;
     }
     int fd=raw_fds[part];
@@ -64,7 +73,11 @@ int hitz_linux_open(const char *path,int flags,...)
     int part=raw_partition(path);
     if(part>=0){int fd=raw_fd(part);if(fd<0)return -1;
         if(flags&O_DIRECTORY){errno=ENOTDIR;return -1;}
+#ifdef __ANDROID__
+        const char *proc=raw_paths[part];
+#else
         char proc[64];snprintf(proc,sizeof(proc),"/proc/self/fd/%d",fd);
+#endif
         /* New open description: independent cursor, shared partition bytes. */
         return open(proc,(flags&~(O_CREAT|O_EXCL|O_TRUNC))|O_CLOEXEC);
     }
@@ -79,4 +92,12 @@ int hitz_linux_rename(const char *src,const char *dst)
 DIR *hitz_linux_opendir(const char *path)
 {char actual[PATH_MAX];return resolve(path,actual)?opendir(actual):NULL;}
 int hitz_linux_mkdir(const char *path,mode_t mode)
-{char actual[PATH_MAX];return resolve(path,actual)?mkdir(actual,mode):-1;}
+{
+    char actual[PATH_MAX];
+    if(!resolve(path,actual))return -1;
+    int r=mkdir(actual,mode);
+#ifdef __ANDROID__     /* its shared storage names other reasons for a folder that is there */
+    struct stat st;if(r&&!stat(actual,&st)&&S_ISDIR(st.st_mode))errno=EEXIST;
+#endif
+    return r;
+}

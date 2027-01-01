@@ -521,6 +521,10 @@ static void ov_restart(void)
     /* The game's other threads run on until the exec (sound, pads, files): take only the window away here, not SDL's
      * sound under the sound thread, and let the exec close every file at once. Not the ones that were open before
      * we started: an AppImage stays mounted only while its pipe is open, and we run from inside it. */
+#ifdef __ANDROID__
+    for(int i=0;i<env_injected_n;i++)unsetenv(env_injected[i]);
+    extern void hitz_android_restart(void);hitz_android_restart();   /* another activity opens the app again: no exec there */
+#endif
     SDL_QuitSubSystem(SDL_INIT_VIDEO);
     for(int fd=3;fd<1024;fd++){int fl=fcntl(fd,F_GETFD);if(fl>=0&&!hitz_fd_inherited[fd])fcntl(fd,F_SETFD,fl|FD_CLOEXEC);}
     if(ov_cwd[0]&&chdir(ov_cwd)){}
@@ -633,6 +637,9 @@ static void ov_action(int a)
 static int ov_event(const SDL_Event *e)
 {
     if(e->type==SDL_KEYDOWN){SDL_Keycode k=HITZ_KEYSYM(*e);
+#ifdef __ANDROID__
+        if(k==SDLK_AC_BACK)k=SDLK_F1;   /* the device's Back button or gesture: the settings */
+#endif
         if(!ov_mode){if(e->key.repeat)return 0;if(k==SDLK_ESCAPE){ov_open(1);return 1;}if(k==SDLK_F1){ov_open(2);return 1;}return 0;}
         if(ov_mode==4&&(k==SDLK_ESCAPE||k==SDLK_F1))return 1;   /* the connection screen wants an answer */
         if(k==SDLK_ESCAPE){if(ov_mode==2)ov_settings_close();else ov_close();return 1;}

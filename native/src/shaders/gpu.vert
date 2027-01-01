@@ -1,6 +1,13 @@
 #version 430 core
 // Raw vertex input layout is shared with Nv2aGpuVs in nv2a_pbx.h.
+#ifdef HITZ_GLES
+uniform usamplerBuffer rbt;
+uniform uint rbase;
+#define RB(i) texelFetch(rbt,int(rbase+((i)>>2u)))[(i)&3u]
+#else
 layout(std430,binding=0) readonly buffer Raw { uint rb[]; };
+#define RB(i) rb[i]
+#endif
 uniform vec2 surf, gaa;
 uniform float zscale,gfpx,gfpy,wide;
 uniform uint gfogmode,gindexed;
@@ -10,13 +17,44 @@ out float v_fog;
 #define INF uintBitsToFloat(0x7f800000u)
 float saturate(float x){return clamp(x,0.0,1.0);}
 vec4 saturate(vec4 x){return clamp(x,0.0,1.0);}
-uint ld8(uint a){return (rb[a>>2]>>((a&3u)*8u))&255u;}
+uint ld8(uint a){return (RB(a>>2u)>>((a&3u)*8u))&255u;}
 uint ld16(uint a){return ld8(a)|(ld8(a+1u)<<8);}
-uint ld32(uint a){if((a&3u)==0u)return rb[a>>2];return ld16(a)|(ld16(a+2u)<<16);}
+uint ld32(uint a){if((a&3u)==0u)return RB(a>>2u);return ld16(a)|(ld16(a+2u)<<16);}
+#ifdef HITZ_GLES
+// Everything load4() reads starts a row of the buffer texture: one read, where four words would be sixteen lookups
+// for the phone's compiler to unroll.
+uvec4 row4(uint i){return texelFetch(rbt,int(rbase+i));}
+uvec4 load4(uint a){return row4(a>>4u);}
+#else
 uvec4 load4(uint a){return uvec4(ld32(a),ld32(a+4u),ld32(a+8u),ld32(a+12u));}
+#endif
 vec4 K(uint i){return uintBitsToFloat(load4(i*16u));}
 vec4 K(int i){return K(uint(i));}
 vec4 KR(int i,int a0){int ci=i+a0;if(ci<0||ci>=192)ci=0;return K(ci);}
+#ifdef HITZ_GLES
+// The four words at any byte address, out of the two rows they lie in.
+uvec4 words(uint a){
+    uint s=(a>>2u)&3u,b=(a&3u)*8u;
+    uvec4 p=row4(a>>4u),q=row4((a>>4u)+1u);
+    uvec4 r=s==0u?p:s==1u?uvec4(p.yzw,q.x):s==2u?uvec4(p.zw,q.xy):uvec4(p.w,q.xyz);
+    if(b!=0u)r=(r>>b)|(uvec4(r.yzw,q[s])<<(32u-b));
+    return r;
+}
+vec4 fetch(uint i,uint vi){
+    uvec4 d=load4(3072u+i*16u);
+    vec4 o=uintBitsToFloat(load4(3328u+i*16u)),n;
+    if(d.w!=0u)return o;
+    uint ty=d.z&255u,sz=d.z>>8;
+    uvec4 w=words(d.x+vi*d.y);uint v=w.x;
+    if(ty==0u)return vec4(float((v>>16)&255u),float((v>>8)&255u),float(v&255u),float(v>>24))/255.0;
+    if(ty==6u)return vec4(float(int(v<<21)>>21)/1023.0,float(int(v<<10)>>21)/1023.0,float(int(v)>>22)/511.0,1.0);
+    if(ty==2u)n=uintBitsToFloat(w);
+    else if(ty==4u)n=vec4(uvec4(v,v>>8,v>>16,v>>24)&255u)/255.0;
+    else if(ty==1u||ty==5u){n=vec4(ivec4(uvec4(w.x<<16,w.x,w.y<<16,w.y))>>16);if(ty==1u)n/=32767.0;}
+    else return o;
+    return vec4(sz>0u?n.x:o.x,sz>1u?n.y:o.y,sz>2u?n.z:o.z,sz>3u?n.w:o.w);
+}
+#else
 vec4 fetch(uint i,uint vi){
     uvec4 d=load4(3072u+i*16u);
     vec4 o=uintBitsToFloat(load4(3328u+i*16u));
@@ -32,6 +70,7 @@ vec4 fetch(uint i,uint vi){
     }
     return o;
 }
+#endif
 vec4 fetch(int i,uint vi){return fetch(uint(i),vi);}
 vec4 m_dp3(vec4 a,vec4 b){precise float s=a.x*b.x+a.y*b.y+a.z*b.z;return vec4(s);}
 vec4 m_dph(vec4 a,vec4 b){precise float s=a.x*b.x+a.y*b.y+a.z*b.z+b.w;return vec4(s);}

@@ -429,6 +429,26 @@ static size_t xbox_TiledApertureSize(void)
 }
 
 static HANDLE g_nv2a_ack_thread = NULL;
+/* The game's thread writes commands and then PUT, all plain stores. x86 shows them to this thread in that order, ARM
+ * need not, and a walk could read a segment's old words. The recompiled code has no barriers, so the reader pays once
+ * a kick: membarrier() makes every core running one of our threads pass a full barrier. */
+#if defined(__aarch64__) && defined(__linux__)
+#include <sys/syscall.h>
+#include <unistd.h>
+static void hitz_kick_fence(void)
+{
+    static int ready = -1;
+    if (ready < 0) {
+        ready = syscall(__NR_membarrier, 1 << 4, 0) == 0;       /* REGISTER_PRIVATE_EXPEDITED */
+        fprintf(stderr, "[NV2A] kick barrier: %s\n", ready ? "membarrier" : "this thread only (no membarrier)");
+    }
+    if (ready) syscall(__NR_membarrier, 1 << 3, 0);             /* PRIVATE_EXPEDITED */
+    __atomic_thread_fence(__ATOMIC_SEQ_CST);
+}
+#else
+#define hitz_kick_fence() ((void)0)
+#endif
+
 static volatile LONG nhl_ack_passes;   /* PROJECT OVERRIDE (NHL Hitz Pro): whole ack passes */
 static volatile LONG g_nv2a_ack_stop = 0;
 
@@ -1599,6 +1619,7 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
             if (!flip_held
                     && (put != last_put || (now_ms - last_put_ms) > 2000)) {
                 jojo_idle = 0;
+                hitz_kick_fence();
                 /* Survey the segment the title just submitted, once. */
                 {
                     extern void nv2a_pb_scan(uint32_t);
@@ -1690,6 +1711,9 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                     volatile uint32_t *get =
                         (volatile uint32_t *)((char *)regs
                                               + NV2A_USER_DMA_GET);
+#if defined(__aarch64__)
+                    __atomic_thread_fence(__ATOMIC_SEQ_CST);   /* the segment is read before GET frees it */
+#endif
                     *get = put;
                     get_written = put;
                 }
@@ -1853,8 +1877,13 @@ RECOMP_TLS uint32_t g_fs_base = XBOX_TIB_MAIN;
  * at is. Zero total means the image had no TLS directory. */
 static uint32_t g_tls_template_va, g_tls_total, g_tls_thread_size = 64;
 
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS uint32_t g_eax = 0, g_ecx = 0, g_edx = 0, g_esp = 0;
 RECOMP_TLS uint32_t g_ebx = 0, g_esi = 0, g_edi = 0;
+#else
+extern RECOMP_TLS uint32_t g_eax, g_ecx, g_edx, g_esp;
+extern RECOMP_TLS uint32_t g_ebx, g_esi, g_edi;
+#endif
 
 #ifdef RECOMP_ABI_CHECK
 /* Report a lifted function that returned without restoring ebx/esi/edi.
@@ -1916,9 +1945,15 @@ void recomp_abi_violation_log(uint32_t va, uint32_t ebx0, uint32_t esi0,
 #endif
 
 /* SEH frame pointer bridge (see recomp_types.h for explanation) */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS uint32_t g_seh_ebp = 0;
 RECOMP_TLS double g_fp_stack[8];
 RECOMP_TLS int g_fp_top = 0;
+#else
+extern RECOMP_TLS uint32_t g_seh_ebp;
+extern RECOMP_TLS double g_fp_stack[8];
+extern RECOMP_TLS int g_fp_top;
+#endif
 
 /* Set once at startup. The generated code reads it at the ret of every
  * --force-return function, so it has to be cheap and it has to default to
@@ -1927,10 +1962,17 @@ RECOMP_TLS int g_fp_top = 0;
 int g_force_return = 0;
 /* x87 control and status. The reset default masks every exception and
  * rounds to nearest, which is what the CRT expects before _control87. */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS uint16_t g_fp_control_word = 0x037Fu;
 RECOMP_TLS uint32_t g_mxcsr = 0x1F80u;
 RECOMP_TLS int g_fp_cmp = 0;
 RECOMP_TLS uint16_t g_fp_cc = 0x4000;
+#else
+extern RECOMP_TLS uint16_t g_fp_control_word;
+extern RECOMP_TLS uint32_t g_mxcsr;
+extern RECOMP_TLS int g_fp_cmp;
+extern RECOMP_TLS uint16_t g_fp_cc;
+#endif
 
 /* Defined below, with the other guest registers. */
 extern RECOMP_TLS uint32_t g_ebp;
@@ -2644,13 +2686,24 @@ void xbox_WatchdogStart(void)
 }
 
 /* SSE. 128 bits of architectural state, per-thread like the rest. */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS RecompMmx g_mm0, g_mm1, g_mm2, g_mm3;
 RECOMP_TLS RecompMmx g_mm4, g_mm5, g_mm6, g_mm7;
 RECOMP_TLS RecompXmm g_xmm0, g_xmm1, g_xmm2, g_xmm3;
 RECOMP_TLS RecompXmm g_xmm4, g_xmm5, g_xmm6, g_xmm7;
+#else
+extern RECOMP_TLS RecompMmx g_mm0, g_mm1, g_mm2, g_mm3;
+extern RECOMP_TLS RecompMmx g_mm4, g_mm5, g_mm6, g_mm7;
+extern RECOMP_TLS RecompXmm g_xmm0, g_xmm1, g_xmm2, g_xmm3;
+extern RECOMP_TLS RecompXmm g_xmm4, g_xmm5, g_xmm6, g_xmm7;
+#endif
 /* Last frame established by `mov ebp, esp`. Read by frameless functions
  * that address their caller's frame through ebp. */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS uint32_t g_ebp = 0;
+#else
+extern RECOMP_TLS uint32_t g_ebp;
+#endif
 
 /* EFLAGS.DF. Zero means the string instructions walk forwards, which is the
  * ABI's resting state and what almost every one of them does -- so this is
@@ -2659,10 +2712,18 @@ RECOMP_TLS uint32_t g_ebp = 0;
  * `std; repne scasb`, and memmove goes backwards when its regions overlap the
  * wrong way. Thread-local, because `std` and the `cld` that undoes it can land
  * in different lifted bodies of the same guest routine. */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS int g_df = 0;
+#else
+extern RECOMP_TLS int g_df;
+#endif
 /* EFLAGS: the image pushfd and popfd use (see recomp_types.h). Bit 1 is
  * always set and IF is on, as in any guest thread the kernel schedules. */
+#ifndef __ANDROID__   /* android/src/regs.c has them all in one block */
 RECOMP_TLS uint32_t g_eflags = 0x00000202u;
+#else
+extern RECOMP_TLS uint32_t g_eflags;
+#endif
 
 /* ICALL trace ring buffer */
 volatile uint32_t g_icall_trace[16] = {0};

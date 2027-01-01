@@ -5,6 +5,7 @@ typedef struct {GLuint shader;uint32_t hash,fixed,nslots,prog[NV2A_VSH_SLOTS_MAX
 static GlVertexProgram vertex_programs[64];
 static unsigned vertex_program_count;
 static GLuint raw_buffer,feedback_buffer;
+#define HITZ_RAW_UNIT 7        /* OpenGL ES: the texture unit of the vertex data */
 static struct {
     GLuint buffer;unsigned char *mapped;size_t alignment,chunk_bytes,used;
     unsigned chunk;int attempted;GLsync fences[4];uint64_t wraps;
@@ -123,7 +124,11 @@ static char *read_shader_file(const char *name)
 static void prewarm_note_vs(const Nv2aGpuVs *e);
 static GLuint gpu_vertex_shader(const Nv2aGpuVs *e)
 {
-    init();if(epoxy_gl_version()<43||e->nslots>NV2A_VSH_SLOTS_MAX)return 0;
+    init();
+#ifndef HITZ_GLES
+    if(epoxy_gl_version()<43)return 0;
+#endif
+    if(e->nslots>NV2A_VSH_SLOTS_MAX)return 0;
     for(unsigned i=0;i<vertex_program_count;i++){
         GlVertexProgram *v=&vertex_programs[i];
         if(v->fixed==e->fixed_function&&(v->fixed||(v->hash==e->hash&&v->nslots==e->nslots&&!memcmp(v->prog,e->prog,e->nslots*16))))return v->shader;
@@ -152,9 +157,77 @@ static GLuint gpu_vertex_shader(const Nv2aGpuVs *e)
 }
 int nv2a_gpuvs_probe(const Nv2aGpuVs *e){return gpu_vertex_shader(e)!=0;}
 
+#ifdef HITZ_GLES
+/* Many phones' vertex shaders have no storage buffers, but every ES 3.2 one reads buffer textures. One fixed ring:
+ * new storage for every draw leaves thousands of blocks for the driver to hold on to. A chunk is what one buffer
+ * texture may cover (1 MB on some phones); `rbase` is where in the chunk this draw's data starts. */
+#define ES_RING_BYTES (16u<<20)
+static struct {
+    GLuint buffer,tex[32];GLsync fence[32];unsigned char *mapped;size_t chunk_bytes,used;unsigned chunk,chunks,bound;
+} es_ring;
+static void es_ring_init(void)
+{
+    GLint texels=0;glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&texels);
+    size_t chunk=2u<<20;while(chunk>(size_t)texels*16&&chunk>(512u<<10))chunk>>=1;
+    es_ring.chunk_bytes=chunk;es_ring.chunks=(unsigned)(ES_RING_BYTES/chunk);es_ring.bound=~0u;
+    glGenBuffers(1,&es_ring.buffer);glBindBuffer(GL_TEXTURE_BUFFER,es_ring.buffer);
+    es_ring.mapped=hitz_es_ring_storage(GL_TEXTURE_BUFFER,ES_RING_BYTES);
+    glGenTextures((GLsizei)es_ring.chunks,es_ring.tex);glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);
+    for(unsigned i=0;i<es_ring.chunks;i++){
+        glBindTexture(GL_TEXTURE_BUFFER,es_ring.tex[i]);
+        hitz_es_TexBufferRange(GL_TEXTURE_BUFFER,GL_RGBA32UI,es_ring.buffer,(GLintptr)(i*chunk),(GLsizeiptr)chunk);
+    }
+    glActiveTexture(GL_TEXTURE0);
+    fprintf(stderr,"[GL-VERTEX-RING] %u x %zu KB, %s\n",es_ring.chunks,chunk>>10,es_ring.mapped?"always mapped":"mapped per draw");
+}
+static GLuint es_vertex_upload(const Nv2aGpuVs *e,GLintptr *offset)
+{
+    size_t bytes=((size_t)e->block_bytes+31)&~(size_t)15;       /* and the row after: words() reads two */
+    if(!es_ring.buffer)es_ring_init();
+    if(bytes>es_ring.chunk_bytes){                      /* does not fit a chunk: its own storage, as an exception */
+        static GLuint tbo;
+        if(!raw_buffer){glGenBuffers(1,&raw_buffer);glGenTextures(1,&tbo);}
+        glBindBuffer(GL_TEXTURE_BUFFER,raw_buffer);glBufferData(GL_TEXTURE_BUFFER,bytes,NULL,GL_STREAM_DRAW);
+        glBufferSubData(GL_TEXTURE_BUFFER,0,e->block_bytes,e->block);
+        glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);glBindTexture(GL_TEXTURE_BUFFER,tbo);
+        glTexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32UI,raw_buffer);glActiveTexture(GL_TEXTURE0);
+        es_ring.bound=~0u;uniform1ui(U_RBASE,0);*offset=0;return raw_buffer;
+    }
+    if(es_ring.used+bytes>es_ring.chunk_bytes){
+        es_ring.fence[es_ring.chunk]=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+        if(!es_ring.fence[es_ring.chunk])glFinish();
+        es_ring.chunk=(es_ring.chunk+1)%es_ring.chunks;es_ring.used=0;
+        GLsync fence=es_ring.fence[es_ring.chunk];
+        if(fence){GLenum r;
+            do{r=glClientWaitSync(fence,GL_SYNC_FLUSH_COMMANDS_BIT,1000000);}while(r==GL_TIMEOUT_EXPIRED);
+            if(r==GL_WAIT_FAILED)glFinish();
+            glDeleteSync(fence);es_ring.fence[es_ring.chunk]=NULL;
+        }
+    }
+    size_t at=es_ring.chunk*es_ring.chunk_bytes+es_ring.used;
+    glBindBuffer(GL_TEXTURE_BUFFER,es_ring.buffer);
+    if(es_ring.mapped)memcpy(es_ring.mapped+at,e->block,e->block_bytes);
+    else {
+        void *to=glMapBufferRange(GL_TEXTURE_BUFFER,(GLintptr)at,(GLsizeiptr)bytes,
+                                  GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT|GL_MAP_INVALIDATE_RANGE_BIT);
+        if(to){memcpy(to,e->block,e->block_bytes);glUnmapBuffer(GL_TEXTURE_BUFFER);}
+        else glBufferSubData(GL_TEXTURE_BUFFER,(GLintptr)at,e->block_bytes,e->block);
+    }
+    if(es_ring.bound!=es_ring.chunk){
+        glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);glBindTexture(GL_TEXTURE_BUFFER,es_ring.tex[es_ring.chunk]);
+        glActiveTexture(GL_TEXTURE0);es_ring.bound=es_ring.chunk;
+    }
+    uniform1ui(U_RBASE,(GLuint)(es_ring.used/16));
+    es_ring.used+=bytes;*offset=(GLintptr)at;return es_ring.buffer;
+}
+#endif
+
 static void gpu_vertex_draw(const Nv2aGpuVs *e,uint32_t count)
 {
     GLintptr offset=0;GLuint input_buffer=vertex_stream.buffer;
+#ifdef HITZ_GLES
+    input_buffer=es_vertex_upload(e,&offset);
+#else
     int mode=vertex_upload_mode();
     if(mode==2&&vertex_stream_upload(e,&offset))input_buffer=vertex_stream.buffer;
     else {
@@ -169,6 +242,7 @@ static void gpu_vertex_draw(const Nv2aGpuVs *e,uint32_t count)
         }
         glBindBufferBase(GL_SHADER_STORAGE_BUFFER,0,raw_buffer);
     }
+#endif
     int indexed=vertex_index_mode();uniform1ui(U_GINDEXED,indexed);
     uniform2f(U_GAA,e->aa_sx,e->aa_sy);uniform1ui(U_GFOGMODE,e->fog_mode);
     uniform1f(U_GFPX,e->fog_px);uniform1f(U_GFPY,e->fog_py);

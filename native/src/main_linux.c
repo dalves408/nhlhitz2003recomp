@@ -5,7 +5,12 @@
 #include "linux_performance.h"
 #include <errno.h>
 #include <fcntl.h>
+#ifdef __ANDROID__
+#include <SDL3/SDL_main.h>
+#include <android/log.h>
+#else
 #include <execinfo.h>
+#endif
 #include <limits.h>
 #include <signal.h>
 #include <stdio.h>
@@ -34,15 +39,23 @@ static void default_env(const char *key, const char *value)
 static void crash(int sig, siginfo_t *info, void *ctx)
 {
     if (xbox_PosixMmioFault(ctx,(uintptr_t)info->si_addr)) return;
-    ucontext_t *uc=ctx;const void *ip=(const void *)uc->uc_mcontext.gregs[REG_RIP];
+    ucontext_t *uc=ctx;
+#ifdef __aarch64__
+    const void *ip=(const void *)uc->uc_mcontext.pc;
+#else
+    const void *ip=(const void *)uc->uc_mcontext.gregs[REG_RIP];
+#endif
     unsigned char code[6]={0};struct iovec local={code,sizeof(code)},remote={(void *)ip,sizeof(code)};
     (void)process_vm_readv(getpid(),&local,1,&remote,1,0);
-    void *frames[48];
     dprintf(STDERR_FILENO, "[FATAL] signal=%d address=%p guest esp=%08X\n",
             sig, info->si_addr, g_esp);
     dprintf(STDERR_FILENO,"[FATAL] guest eax=%08X ebx=%08X ecx=%08X edx=%08X esi=%08X edi=%08X\n",g_eax,g_ebx,g_ecx,g_edx,g_esi,g_edi);
     dprintf(STDERR_FILENO,"[FATAL] RIP=%p opcode=%02X %02X %02X %02X %02X %02X\n",ip,code[0],code[1],code[2],code[3],code[4],code[5]);
-    backtrace_symbols_fd(frames, backtrace(frames, 48), STDERR_FILENO);
+#ifdef __ANDROID__
+    extern void hitz_android_crash(void *ctx);hitz_android_crash(ctx);
+#else
+    {void *frames[48];backtrace_symbols_fd(frames, backtrace(frames, 48), STDERR_FILENO);}
+#endif
     const char *dump=getenv("RECOMP_CRASH_GUEST_DUMP");
     if(dump&&g_xbox_mem_offset){int fd=open(dump,O_WRONLY|O_CREAT|O_TRUNC,0600);
         if(fd>=0){static unsigned char chunk[65536];
@@ -92,6 +105,9 @@ int main(int argc, char **argv)
         printf("{\"guest_opt_level\":%d}\n",HITZ_GUEST_OPT_LEVEL);return 0;
     }
     char root[PATH_MAX], game[PATH_MAX], xbe[PATH_MAX], saves[PATH_MAX];
+#ifdef __ANDROID__
+    extern void hitz_android_start(void);hitz_android_start();   /* folders, log, settings of a test run */
+#endif
     char *slash;
     ssize_t n=readlink("/proc/self/exe",root,sizeof(root)-1);
     if (n<=0) return 1;
@@ -100,7 +116,8 @@ int main(int argc, char **argv)
     for (int i=0;i<3;i++) { slash=strrchr(root,'/'); if(!slash)return 1; *slash=0; }
     if (argc>1) {
         if (!realpath(argv[1],game)) { perror(argv[1]); return 1; }
-    } else snprintf(game,sizeof(game),"%s/extracted",root);
+    } else if (getenv("HITZ_GAME_DIR")) snprintf(game,sizeof(game),"%s",getenv("HITZ_GAME_DIR"));
+    else snprintf(game,sizeof(game),"%s/extracted",root);
     snprintf(xbe,sizeof(xbe),"%s/default.xbe",game);
     const char *data=getenv("XDG_DATA_HOME"), *home=getenv("HOME");
     const char *portable=getenv("NHLHITZ2003_DATA");   /* <install folder>/data, set by play.sh */
