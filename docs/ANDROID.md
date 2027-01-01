@@ -35,8 +35,8 @@ border. Touch has the whole pad: FIRE is White, HELP is Black
 With four fast processor cores or more, OpenGL runs on a thread of its own (`RECOMP_GFX_THREAD=0/1` in `env.txt` chooses).
 Code that runs there (`gl_backend.c`, `gl_thread.inc`, the texture decoder) must not read the executor's state.
 
-On a mid-range phone (Snapdragon 6 Gen 1, Adreno 710, 2400x1080, 60 Hz) a minute of a match averaged 58 to 59 pictures a
-second; 3 to 7% of the pictures took longer than 20 ms, 0.1 to 0.35% longer than 25 ms.
+On a mid-range phone (Snapdragon 6 Gen 1, Adreno 710, 2400x1080, 60 Hz) a minute of a match averaged 57 to 59 pictures a
+second; 3 to 9% of the pictures took longer than 20 ms, 0.1 to 2% longer than 25 ms.
 
 On a mid-range tablet (Helio G99, Mali-G57 MC2, 1920x1200), nine and a half minutes in and around a match averaged 48
 pictures a second. About a quarter of the seconds reached 55 or more, 3% fell below 30. A lower Render Scale is the first

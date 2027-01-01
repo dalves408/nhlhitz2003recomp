@@ -55,7 +55,7 @@ class TouchPad extends View {
     @Override protected void onDetachedFromWindow() { removeCallbacks(mWatch); super.onDetachedFromWindow(); }
 
     /* The gear opens the settings. With a controller in use it is all there is, for four seconds after a touch */
-    private static final float GEAR_X = .62f, GEAR_Y = .90f, GEAR_R = .055f;
+    private static final float GEAR_X = .40f, GEAR_Y = .745f, GEAR_R = .055f;
     private final Path mGear = new Path();
     private float mGearX, mGearY;
     private boolean mGearDown, mPeek;
