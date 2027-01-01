@@ -23,3 +23,13 @@ phone's vertex results with the processor's.
 
 The first start asks for the disc image and copies its files into the app's folder. The Back button opens the settings.
 Saves and `logs/play.log` are in `Android/data/org.nhlhitz2003.recomp/files/data`.
+
+The picture is drawn at the screen's own resolution and fills it (Render Scale "Screen", Picture "Whole screen"). Locked
+shapes, borders and button icons are in the settings, as on the other systems; `borders/README.txt` tells how to make a
+border. Touch has the whole pad: FIRE is White, HELP is Black.
+
+## Speed
+
+On a mid-range tablet (Helio G99, Mali-G57 MC2, 1920x1200), nine and a half minutes in and around a match averaged 48
+pictures a second. About a quarter of the seconds reached 55 or more, 3% fell below 30. A lower Render Scale is the first
+thing to try on a slow device.

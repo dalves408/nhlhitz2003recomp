@@ -21,6 +21,7 @@ class TouchPad extends View {
         new Key("X", 2, 0xff4d8fe0, false, .46f, .32f, .085f), new Key("Y", 3, 0xffe8c64a, false, .30f, .48f, .085f),
         new Key("L", -1, 0xffd0d4da, true, .18f, .80f, .085f), new Key("R", -2, 0xffd0d4da, false, .18f, .80f, .085f),
         new Key("BACK", 4, 0xffd0d4da, true, .46f, .90f, .055f), new Key("START", 6, 0xffd0d4da, false, .46f, .90f, .055f),
+        new Key("FIRE", 10, 0xffff8a1e, false, .12f, .57f, .070f), new Key("HELP", 9, 0xffd0d4da, true, .62f, .90f, .055f),
     };
     private final Paint mPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private int mStick = -1;                            /* the finger on the stick */
