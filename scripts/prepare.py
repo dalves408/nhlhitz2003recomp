@@ -71,12 +71,18 @@ def main():
             # Test the emitted bodies too: basic-block lifting bypasses
             # lift_instruction for LOOP, which a standalone hook test misses.
             copy_targets = {0x4BC23, 0x4BC53, 0x4BCE5, 0x4BD09, 0x4BD2D}
+            # Season's Team Report and Standings use the last of its 295 arms.
+            stat_switch = '+ 0x1A598C); /* switch: 295 entries, 262 targets */'
+            stat_switch_found = False
             for path in gen.glob('recomp_*.c'):
                 body = path.read_text(encoding='utf-8')
+                stat_switch_found |= stat_switch in body
                 copy_targets = {va for va in copy_targets if
                     f'if ((ecx != 0) && (1)) goto loc_{va:08X};' not in body}
-                if not copy_targets:
+                if not copy_targets and stat_switch_found:
                     break
+            if not stat_switch_found:
+                raise RuntimeError('The stat getter at 0x001A4C30 lost entries of its switch table')
             if copy_targets:
                 raise RuntimeError(f'MV30 copy loops lost their row-count fix: {sorted(copy_targets)}')
         print(f'{name}: complete', flush=True)

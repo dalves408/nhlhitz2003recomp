@@ -11,10 +11,27 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'tools/xboxrecomp'))
 from tools.recomp.disasm import Disassembler
 from tools.recomp.lifter import Lifter
+import tools.recomp.translator as translator
 
 ORIGINAL_LIFT = Lifter.lift_instruction
 ORIGINAL_LOOP = Lifter._lift_loop
 MV30_COPY_LOOPS = (0x0004BC37, 0x0004BC67, 0x0004BCF9, 0x0004BD1D, 0x0004BD41)
+
+
+# The toolkit reads at most 256 entries of a switch table. The stat getter at
+# 0x001A4C30 has 295 (cmp eax, 0x126), so the arms only reached by entries
+# 256..294 were dropped and the Season screens' Team Report and Standings
+# called through a null pointer. Both readers stop by themselves at the first
+# value that is not code of the function, so a higher limit adds only real arms.
+MAX_TABLE_ENTRIES = 4096
+
+
+def raise_table_limit(method):
+    defaults = tuple(MAX_TABLE_ENTRIES if value == 256 else value
+                     for value in method.__defaults__ or ())
+    if defaults == method.__defaults__:
+        raise ValueError(f'{method.__qualname__} no longer has a 256 entry limit')
+    method.__defaults__ = defaults
 
 
 def checked_loop(self, insn, zf_expr=None):
@@ -105,6 +122,9 @@ if __name__ == '__main__':
     Disassembler.disassemble_cfg = bounded_cfg
     Lifter.lift_instruction = checked_lift
     Lifter._lift_loop = checked_loop
+    raise_table_limit(Lifter._read_jump_table)
+    raise_table_limit(Lifter._read_jump_table_backward)
+    raise_table_limit(translator.FunctionTranslator._read_local_jump_table)
     module = sys.argv.pop(1)
     sys.argv[0] = module
     runpy.run_module(module, run_name='__main__')
