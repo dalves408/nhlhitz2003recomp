@@ -68,6 +68,15 @@ vec4 stage_value(uint mode, vec4 c, vec4 s) {
   return vec4(0, 0, 0, 0);
 }
 
+float wide_u(float u) {                     // extras.h: background art in the wide picture
+  if (iceclear > -1.5) {
+    float t = clamp((u - 0.211) / 0.664, 0.0, 1.0);
+    if (u < 0.211) return u * 4.0 / 3.0;
+    return u + 0.0703 * (2.0 * t * t * t - 3.0 * t * t + 1.0) + 0.2213 * (t * t * t - 2.0 * t * t + t);
+  }
+  u = 0.5 + (u - 0.5) * 4.0 / 3.0;
+  return u < 0.0 ? -0.25 * u : u > 1.0 ? 1.0 - 0.25 * (u - 1.0) : u;
+}
 vec4 sample_stage(uint st, vec4 c) {
   float q = (c.w != 0.0) ? c.w : 1.0;
   vec2 uv = c.xy / q * uvs[st].xy;
@@ -96,7 +105,7 @@ void alpha_test(float alpha) {
 
 void main() {
   if (use_rc == 0u) {
-    vec4 plain = v_color * texture(tx0, v_tc[0].xy * uvs[0].xy);
+    vec4 plain = v_color * texture(tx0, vec2(iceclear < 0.0 ? wide_u(v_tc[0].x) : v_tc[0].x, v_tc[0].y) * uvs[0].xy);
     alpha_test(plain.a); fragColor=plain; return;
   }
   vec4 R[16];
@@ -107,6 +116,7 @@ void main() {
 
   // every sample taken unconditionally (gradients need uniform flow)
   tcs[0] = v_tc[0]; tcs[1] = v_tc[1]; tcs[2] = v_tc[2]; tcs[3] = v_tc[3];
+  if (iceclear < 0.0) tcs[0].x = wide_u(tcs[0].x);
   if (NEEDS(0u)) smp[0] = texture(tx0, tcs[0].xy / ((tcs[0].w != 0.0) ? tcs[0].w : 1.0) * uvs[0].xy);
   else smp[0] = vec4(0, 0, 0, 0);
   if (NEEDS(1u)) smp[1] = texture(tx1, tcs[1].xy / ((tcs[1].w != 0.0) ? tcs[1].w : 1.0) * uvs[1].xy);
@@ -207,6 +217,6 @@ void main() {
   }
   out4 = saturate(out4);
   alpha_test(out4.a);
-  out4.a *= 1.0 - iceclear;   // the ice over its reflections (extras.h)
+  out4.a *= 1.0 - max(iceclear, 0.0);   // the ice over its reflections (extras.h)
   fragColor = out4;
 }

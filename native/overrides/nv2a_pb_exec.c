@@ -2317,30 +2317,91 @@ static void rc_sig_log(int textured, const Nv2aRenderState *rs)
 
 /* `textured`: the batch carried texture coordinates, so the bound texture is
  * part of it. */
-/* Widescreen (src/extras.h): is the batch squeezed? Not when it is a flat picture as wide as the screen; those are
- * small batches, so only they are measured. `v` is the batch's CPU vertices, or NULL (the GPU transforms it). */
+/* Widescreen (src/extras.h): the batch's width factor, 1 or NHL_WIDE_X. Flat pictures that make up a screen's
+ * background reach the edges of the wide picture; what is on top keeps its shape. `v` is the batch's CPU vertices, or
+ * NULL (the GPU transforms it). Sets nhl_wide_warp for the two kinds of background art. */
 #include "../src/extras.h"
-static int wide_squeeze(const Nv2aVertex *v, uint32_t n)
+static uint32_t s_wide_frame = 8;    /* pictures shown */
+/* Does a flat piece belong outside the picture? The menus keep panels and text waiting beyond the edge of the 4:3
+ * picture, and stop a panel that slides out as soon as it has passed that edge (and may then load for a while): the
+ * wide picture would show both. So a piece wholly beyond the edge is only shown with the rest of its panel, while a
+ * quad that moves the same way still crosses the edge, or when it is slowly drifting text (the team names behind the
+ * menus). Every flat piece is followed from picture to picture; pieces that look alike are told apart by their order. */
+static int wide_outside(float lo, float hi, float top, uint32_t n, float W)
 {
-    float lo = 1e9f, hi = -1e9f, w0 = 0;
-    uint32_t i;
-    if (!nhl_wide_now || s_gpu.clip_w != 640u * (s_gpu.aa_sx > 1 ? 2u : 1u)) return 0;
+    static struct { uint32_t tex, n, seen; float width, top, lo, ref, speed; int64_t ref_t; } tab[512];
+    static uint32_t next;
+    int64_t now = (int64_t)xbox_HostNowNs();
+    uint32_t i, k, c = 512, slot = next, tex = s_gpu.texs[0].offset, f = s_wide_frame;
+    float dx = 0, v;
+    for (k = 0; k < 512; k++) {
+        i = (next + k) & 511u;
+        if (!tab[i].n || f - tab[i].seen > 2u) { if (c == 512) c = i; continue; }
+        if (tab[i].seen != f && tab[i].tex == tex && tab[i].n == n && fabsf(tab[i].width - (hi - lo)) < 0.5f
+            && fabsf(tab[i].top - top) < 0.5f) break;
+    }
+    if (k < 512) {
+        slot = i;
+        dx = lo - tab[i].lo;
+        if (now - tab[i].ref_t > 40000000) {             /* units a second, over at least 40 ms */
+            tab[i].speed = (lo - tab[i].ref) * 1e9f / (float)(now - tab[i].ref_t);
+            tab[i].ref = lo; tab[i].ref_t = now;
+        }
+    } else {
+        if (c < 512) slot = c;
+        tab[slot].tex = tex; tab[slot].n = n; tab[slot].top = top;
+        tab[slot].ref = lo; tab[slot].ref_t = now; tab[slot].speed = 0;
+    }
+    tab[slot].width = hi - lo; tab[slot].lo = lo; tab[slot].seen = f;
+    next = (slot + 1) & 511u;
+    if (lo <= W - 0.5f && hi >= 0.5f) return 0;
+    v = tab[slot].speed;
+    if (fabsf(v) < 5.0f) return 1;
+    if (n > 6 && fabsf(v) < 400.0f) return 0;
+    for (i = 0; i < 512; i++) {
+        float x = tab[i].lo + (tab[i].seen == f ? 0 : dx);      /* not drawn yet: it will have moved as far as this piece */
+        if (!tab[i].n || tab[i].n > 6 || f - tab[i].seen > 2u || tab[i].speed * v <= 0) continue;
+        if (lo > W - 0.5f ? x < W - 0.5f && x + tab[i].width > W : x < 0 && x + tab[i].width > 0.5f) return 0;
+    }
+    return 1;
+}
+static float wide_squeeze(const Nv2aVertex *v, uint32_t n)
+{
+    float lo = 1e9f, hi = -1e9f, top = 1e9f, bottom = -1e9f, w0 = 0, W = (float)s_gpu.clip_w, k;
+    uint32_t i, tw = s_gpu.texs[0].width, th = s_gpu.texs[0].height, fmt = s_gpu.texs[0].color;
+    nhl_wide_warp = 0;
+    if (!nhl_wide_now || s_gpu.clip_w != 640u * (s_gpu.aa_sx > 1 ? 2u : 1u)) return 1;
     if (!v) n = s_gpu.idx_count;
-    if (n > 96) return 1;
+    if (n > (nhl_wide_rink ? 96u : 600u)) return NHL_WIDE_X;
     for (i = 0; i < n; i++) {
-        float x, w;
-        if (v) { x = v[i].x; w = v[i].rhw; }
+        float x, y, w;
+        if (v) { x = v[i].x; y = v[i].y; w = v[i].rhw; }
         else {
             Nv2aVshOutput o;
-            if (!transform_vertex(s_gpu.idx[i], &o)) return 1;
-            x = o.pos[0]; w = o.pos[3];
+            if (!transform_vertex(s_gpu.idx[i], &o)) return NHL_WIDE_X;
+            x = o.pos[0]; y = o.pos[1]; w = o.pos[3];
         }
         if (!i) w0 = w;
-        else if (fabsf(w - w0) > 1e-4f * fabsf(w0)) return 1;      /* has depth: part of the 3D picture */
+        else if (fabsf(w - w0) > 1e-4f * fabsf(w0)) return NHL_WIDE_X;      /* has depth: part of the 3D picture */
         if (x < lo) lo = x;
         if (x > hi) hi = x;
+        if (y < top) top = y;
+        if (y > bottom) bottom = y;
     }
-    return !(lo <= 4.0f && hi >= (float)s_gpu.clip_w - 4.0f);
+    k = W / 640.0f;
+    if (n <= 6 && lo <= 4.0f && hi >= W - 4.0f) {                /* as wide as the screen */
+        if (tw == 512 && th == 512 && bottom - top > 0.9f * (float)s_gpu.clip_h) {
+            if (fmt == 0x0E) { nhl_wide_warp = 1; return 1; }    /* the menus' blue art */
+            if (fmt == 0x0C) { nhl_wide_warp = 2; return 1; }    /* the team logos, the loading screen */
+        }
+        /* a fade; the loading screen's flames; the finished screen itself, which the game fades into the rink */
+        if (nhl_wide_rink || tw <= 16 || (tw == 512 && th == 128) || (tw == 640 && th == 480)) return 1;
+        return NHL_WIDE_X;
+    }
+    /* the menus' ice blocks and the ring before them: 300 wide, at the right edge or sliding in and out there */
+    if (n <= 6 && !nhl_wide_rink && hi - lo > 296.0f * k && hi - lo < 304.0f * k && bottom - top > 0.9f * (float)s_gpu.clip_h
+        && ((tw == 256 && th == 512 && fmt == 0x25) || (tw == 256 && th == 256 && fmt == 0x0E))) return 1;
+    return wide_outside(lo, hi, top, n, W) ? 1 : NHL_WIDE_X;
 }
 
 /* Ice reflections (src/extras.h): the game draws the ice, then the rink and the players mirrored, then the same ice
@@ -4769,7 +4830,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
             fprintf(stderr, "[FTRACE] clear %X surf %08X %ux%u colour %08X%c",
                     param, s_gpu.color_offset, s_gpu.clip_w, s_gpu.clip_h,
                     s_gpu.clear_color, 10);
-        if (!nhl_wide_now) nhl_wide_frame();      /* the first picture of the rink, after the loading screen */
+        nhl_wide_frame();
         clear_surface(param);
         if (param & 0x01)                         /* Z */
             zbuf_clear();
@@ -4944,6 +5005,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
         if (s_backend && s_backend->flip)
             s_backend->flip();
         nhl_wide_frame();
+        s_wide_frame++;
 
         if (verbose) {
             static unsigned n;

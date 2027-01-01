@@ -242,7 +242,7 @@ static int s_msaa_applied = 1;    /*   players get SMAA Ultra (smaa_d3d11.inc) f
 static int s_smaa;                /* F1 "SMAA Ultra" On/Off (settings.ini [display] smaa) */
 static int s_stretch;             /* F1 "Picture" = Stretched: fill the window whatever its shape */
 static int s_sharpen;             /* F1 "Sharpening": 0 off, 1..3 */
-static int s_wsqueeze;            /* graphics thread: nhl_wide_squeeze and nhl_ice_clear of the draw being replayed */
+static float s_wsqueeze = 1;           /* graphics thread: nhl_wide_squeeze and nhl_ice_clear of the draw being replayed */
 static float s_wclear;
 static int pic_w(int ch) { return nhl_wide_now ? (ch * 16 + 4) / 9 : (ch * 4 + 1) / 3; }   /* the picture's shape */
 static int pic_h(int cw) { return nhl_wide_now ? (cw * 9 + 8) / 16 : (cw * 3 + 2) / 4; }
@@ -3696,8 +3696,8 @@ static void be_draw_impl(const Nv2aSurface *s, const Nv2aBatch *b)
     memset(&dc, 0, sizeof dc);
     dc.textured = (srv && smp) ? 1 : 0;
     dc.inv_w = isz_w; dc.inv_h = isz_h;
-    dc.wide_x = (s_async ? s_wsqueeze : nhl_wide_squeeze) && r->w == 640 && r->h == 480 ? NHL_WIDE_X : 1.0f;   /* extras.h */
-    dc.clear = s_async ? s_wclear : nhl_ice_clear;
+    dc.wide_x = r->w == 640 && r->h == 480 ? (s_async ? s_wsqueeze : nhl_wide_squeeze) : 1.0f;   /* extras.h */
+    dc.clear = s_async ? s_wclear : nhl_wide_warp ? (float)-nhl_wide_warp : nhl_ice_clear;
     dc.surf_w = (float)r->w; dc.surf_h = (float)r->h; dc.zscale = zscale;
     dc.aref = (float)(rs->alpha_ref & 0xFF);
     dc.atest = rs->alpha_test_enable ? 1 : 0;
@@ -4319,7 +4319,7 @@ static void aspect_frame(HWND h, int *fw, int *fh, RECT *ins)
 
 #define ASP_MIN_W 320   /* smallest client: 320x240 */
 
-/* The window's shape: 16:9 with the widescreen picture (the menus then have bars at the sides), else 4:3. */
+/* The window's shape: 16:9 with the widescreen picture, else 4:3. */
 static int asp_n(void) { return nhl_wide_on ? 16 : 4; }
 static int asp_d(void) { return nhl_wide_on ? 9 : 3; }
 static int asp_h_of(int cw) { return (cw * asp_d() + asp_n() / 2) / asp_n(); }
@@ -4960,8 +4960,8 @@ typedef struct { QHdr h; Nv2aSurface s; Nv2aRenderState rs; uint32_t flags, argb
 typedef struct { QHdr h; uint32_t a, b, c, d; } QBlit;
 typedef struct {
     QHdr h; Nv2aSurface s; Nv2aRenderState rs; Nv2aTexture tex; Nv2aBatchExt x; Nv2aCombiner rc; Nv2aGpuVs gv;
-    uint32_t count, has_tex, has_x, has_rc, has_gv, nverts, next, block_bytes, format, wide;
-    float clear;
+    uint32_t count, has_tex, has_x, has_rc, has_gv, nverts, next, block_bytes, format;
+    float wide, clear;
 } QDraw;
 
 static uint8_t *q_buf;
@@ -5041,8 +5041,8 @@ static void ab_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     r->h.type = Q_DRAW; r->h.size = (uint32_t)total;
     r->s = *s; r->rs = *b->state; r->count = b->count;
     r->format = nv2a_pbx_surface_color_format();
-    r->wide = (uint32_t)nhl_wide_squeeze;
-    r->clear = nhl_ice_clear;
+    r->wide = nhl_wide_squeeze;
+    r->clear = nhl_wide_warp ? (float)-nhl_wide_warp : nhl_ice_clear;
     r->has_tex = b->texture != NULL;
     if (r->has_tex) r->tex = *b->texture;
     r->has_x = x != NULL; r->has_rc = 0; r->has_gv = gpu; r->nverts = (uint32_t)(vb != 0); r->next = (uint32_t)(eb != 0);
@@ -5089,7 +5089,7 @@ static void q_replay_draw(QDraw *r)
     Nv2aBatch b;
     uint8_t *p = (uint8_t *)r + q_al(sizeof *r);
     s_wformat = r->format;
-    s_wsqueeze = (int)r->wide;
+    s_wsqueeze = r->wide;
     s_wclear = r->clear;
 
     memset(&b, 0, sizeof b);

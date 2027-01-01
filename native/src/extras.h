@@ -21,10 +21,15 @@ int  nhl_ex_on(int i);              /* the value in use now (0 for a cheat in an
 
 /* Widescreen: a 16:9 picture that shows more of the rink. The renderers squeeze everything they draw to 3/4 of its
  * width about the middle and show the result 4/3 wider, so shapes stay right and the sides fill with what a 4:3
- * picture cuts off. Flat pictures as wide as the screen (fades, backdrops) are left alone and so still cover it. */
+ * picture cuts off. Flat pictures that make up a background are not squeezed and so reach the edges; two kinds of
+ * background art are fitted to the wider picture by the pixel programs (nhl_wide_warp) so logos in them keep their
+ * shape: 1 the menus' blue art (true shape at the left, where a logo is; the empty middle takes up the width),
+ * 2 the wall of team logos and the loading screen (true shape, the plain edges continue to the sides). */
 extern volatile int nhl_wide_on;    /* the setting */
-extern volatile int nhl_wide_now;   /* this frame is drawn that way (the rink; menus stay 4:3) */
-extern int nhl_wide_squeeze;        /* set by the executor for the batch being drawn */
+extern volatile int nhl_wide_now;   /* this frame is drawn that way */
+extern volatile int nhl_wide_rink;  /* a match is on, not a menu */
+extern float nhl_wide_squeeze;      /* set by the executor for the batch being drawn: its width factor */
+extern int nhl_wide_warp;
 void nhl_wide_frame(void);          /* the executor, after each flip */
 #define NHL_WIDE_X 0.75f
 

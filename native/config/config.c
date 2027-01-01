@@ -374,7 +374,7 @@ static void draw_video(HDC dc, const RECT *a)
         y += rh;
     }
     draw_note(dc, a->left + px(8), y + px(8), a->right - px(8), a->bottom,
-              "Render Scale: 1x is the Xbox's own size. Widescreen shows more of the rink at both sides; the menus stay 4:3. "
+              "Render Scale: 1x is the Xbox's own size. Widescreen shows more of the rink at both sides, and the menus fill the screen. "
               "A higher Frame Rate keeps the game's speed. SMAA Ultra smooths jagged edges; Sharpening makes the picture crisper.", HZ_DIM);
 }
 

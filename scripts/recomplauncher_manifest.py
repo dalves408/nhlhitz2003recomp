@@ -28,7 +28,7 @@ def manifest(platform):
         setting('fullscreen', 'Fullscreen', 'display/fullscreen', toggle, 1),
         setting('picture', 'Picture', 'display/picture',
                 [('4:3 (original)', 0), ('Widescreen 16:9', 1), ('Stretched to fit', 2)], 0,
-                'Widescreen shows more of the rink to the left and right. The menus keep their 4:3 shape.'),
+                'Widescreen shows more of the rink to the left and right. The menus fill the screen.'),
         setting('vsync', 'VSync', 'display/vsync', toggle, 1,
                 'On by default: it keeps a fast camera pan smooth. Turn it off to measure frame rates.'),
         setting('frame-cap', 'Frame cap', 'display/frame_rate',

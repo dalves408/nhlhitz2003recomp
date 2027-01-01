@@ -496,7 +496,7 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
     }
     select_program(x?x->rc:NULL,vs);glBindVertexArray(gpu?gpu_vao:vao);
     if(!gpu){glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,b->count*sizeof(Vertex),vertices,GL_STREAM_DRAW);}
-    uniform1f(U_CLEAR,nhl_ice_clear);uniform1f(U_WIDE,nhl_wide_squeeze&&r->w==640&&r->h==480?NHL_WIDE_X:1.f);
+    uniform1f(U_CLEAR,nhl_wide_warp?(float)-nhl_wide_warp:nhl_ice_clear);uniform1f(U_WIDE,r->w==640&&r->h==480?nhl_wide_squeeze:1.f);
     uniform2f(U_SURF,r->w,r->h);uniform1f(U_ZSCALE,rs->depth_max>1?1.f/rs->depth_max:1.f);
     uniform1ui(U_ATEST,rs->alpha_test_enable);uniform1ui(U_AFUNC,rs->alpha_func>=0x200?rs->alpha_func-0x200:rs->alpha_func);uniform1f(U_AREF,rs->alpha_ref);
     uniform1ui(U_USE_RC,x&&x->rc?1:0);

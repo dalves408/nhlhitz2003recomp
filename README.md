@@ -161,7 +161,7 @@ Press **F1** in the game, or hold **Back** and press **Start** on controller 1. 
 | --- | --- |
 | **Render Scale** | 1x (640x480, the Xbox's own) to 5x (3200x2400) |
 | **Fullscreen** | On (borderless) or Off |
-| **Picture** | 4:3 (original), Widescreen 16:9 (more of the rink at both sides; the menus stay 4:3) or Stretched to fit |
+| **Picture** | 4:3 (original), Widescreen 16:9 (more of the rink at both sides, menus that fill the screen) or Stretched to fit |
 | **VSync** | On by default: without it a fast camera pan judders |
 | **Frame Rate** | 30, 60 (original), 120, 144, 240 or uncapped |
 | **SMAA Ultra** | On or Off: smooths jagged edges |

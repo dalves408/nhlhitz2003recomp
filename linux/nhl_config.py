@@ -130,7 +130,7 @@ class App:
             c = ttk.Combobox(vf, values=texts if ok else ["Not available on Linux"], state="readonly" if ok else "disabled", width=34)
             c.place(x=220, y=y); self.combos.append(c)
         ttk.Label(vf, text="Fullscreen starts the game in a borderless full-screen window. Widescreen shows more "
-                  "of the rink to the left and right; the menus keep their 4:3 shape. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
+                  "of the rink to the left and right; the menus fill the screen. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
                   wraplength=540).place(x=20, y=60 + len(VIDEO) * 38 + 6)
         ttk.Label(tf, text="Hi-res texture pack. Each kind can be switched off on its own.", wraplength=540).place(x=20, y=14)
         self.tex = []; self.texcb = []

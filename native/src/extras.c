@@ -21,8 +21,9 @@ extern int netplay_on(void);
 #define G8(a)  (*(volatile uint8_t *)((uintptr_t)g_xbox_mem_offset + (uint32_t)(a)))
 
 volatile int nhl_ex[EX_COUNT];
-volatile int nhl_wide_on, nhl_wide_now;
-int nhl_wide_squeeze;
+volatile int nhl_wide_on, nhl_wide_now, nhl_wide_rink;
+float nhl_wide_squeeze = 1;
+int nhl_wide_warp;
 float nhl_ice_clear;
 
 void nhl_ex_load(int (*get)(const char *, const char *, int))
@@ -71,7 +72,8 @@ static int rink_scene(void)
 
 void nhl_wide_frame(void)
 {
-    nhl_wide_now = nhl_wide_on && (nhl_wide_on == 2 || rink_scene());   /* 2: everywhere (developers) */
+    nhl_wide_now = nhl_wide_on != 0;
+    nhl_wide_rink = rink_scene();
 }
 
 /* The game leaves out what its camera cannot see. sub_00037210 makes the camera's side planes from the view and
