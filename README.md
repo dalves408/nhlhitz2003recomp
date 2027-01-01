@@ -52,7 +52,9 @@ sharper graphics, support for most controllers, and up to four players on one PC
 | **Online play** | Up to 4 players on up to 4 PCs, Windows and Linux together, with a lobby and chat |
 | **Phone chat** | Scan a QR code and chat from your phone's browser; there is no app to install |
 | **Four controllers** | Xbox, PlayStation, Switch and most other pads, with rumble; plug them in while you play |
-| **Widescreen** | Real 16:9, never stretched: more of the rink on the ice, and menus that fill the screen |
+| **Widescreen** | 16:10, 16:9, 21:9 or your whole screen, never stretched: more of the rink on the ice, and menus that fill the screen |
+| **Borders** | Six pictures for the space beside a 4:3 picture, or your own PNG |
+| **Button icons** | The game shows the buttons of what you play with: keyboard, Xbox, PlayStation or Nintendo |
 | **Extras and cheats** | Skip the intros, stronger ice reflections, big heads, unlimited turbo and more |
 | **Sharper picture** | 1x to 5x the Xbox's resolution, SMAA Ultra anti-aliasing, up to 16x anisotropic filtering |
 | **Hi-res textures** | Optional pack of about 6,200 textures at 4x size: ice, boards, logos, jerseys and faces |
@@ -161,7 +163,9 @@ Press **F1** in the game, or hold **Back** and press **Start** on controller 1. 
 | --- | --- |
 | **Render Scale** | 1x (640x480, the Xbox's own) to 5x (3200x2400) |
 | **Fullscreen** | On (borderless) or Off |
-| **Picture** | 4:3 (original), Widescreen 16:9 (more of the rink at both sides, menus that fill the screen) or Stretched to fit |
+| **Picture** | 4:3 (original), 3:2, 16:10, 16:9, 21:9, Whole screen (all show more of the rink at both sides) or Stretched 4:3 |
+| **Border** | A picture beside the game where there is room, or Off. Your own: see `borders/README.txt` |
+| **Button icons** | Auto (follows what you play with), or one kind of keyboard or controller |
 | **VSync** | On by default: without it a fast camera pan judders |
 | **Frame Rate** | 30, 60 (original), 120, 144, 240 or uncapped |
 | **SMAA Ultra** | On or Off: smooths jagged edges |

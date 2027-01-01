@@ -1,18 +1,23 @@
 # NHL Hitz 20-03 1.0.5 (Windows and Linux)
 
-Widescreen on the ice and in the menus, a page of extras and cheats, and a fix for the Season crash. One version number for
+Widescreen on the ice and in the menus, borders, button icons for your controller, a page of extras and cheats, and a fix
+for the Season crash. One version number for
 Windows and Linux. You need your own copy of NHL Hitz 20-03 (Xbox, USA); no game files are included.
 
 ## Highlights
 
 - **Fixed: Team Report and Standings in Season mode no longer crash the game** (issue 6).
-- **Widescreen 16:9:** more of the rink at both sides in a match, and menus that fill the screen. Nothing is stretched.
+- **Widescreen, from 16:10 to 21:9 or your whole screen:** more of the rink at both sides in a match, and menus that fill the
+  screen. Nothing is stretched.
+- **Borders:** six pictures to choose from for the space beside a 4:3 picture, and you can make your own.
+- **Button icons that match your controller:** keyboard, Xbox, PlayStation or Nintendo, chosen by itself or by you.
 - **Extras:** skip the intro movies, stronger ice reflections, more ice spray, empty benches for slow PCs.
 - **Cheats:** big heads, unlimited turbo, bulldozer puck, fights, puck size, trail, glow and shadow, empty stands.
 - **Sharpening:** Off, Low, Medium or High.
 - **Online games start at the main menu:** nobody has to press Start at the title screen any more.
 
-Everything new is off until you turn it on: press **F1** in the game, or open the Settings program.
+Borders and matching button icons are on from the start. The rest is off until you turn it on. To change any of it press
+**F1** in the game, or open the Settings program.
 
 ## Updating
 
@@ -27,17 +32,36 @@ settings are kept, and you do not need your disc.
 - Team Report and Standings used a part of the game's code that was left out when it was recompiled, and the game closed. The
   build now includes it and stops if it is ever left out again.
 
-**Picture: Widescreen 16:9**
-- F1 > **Picture**, or the Video page of the Settings program: 4:3 (original), Widescreen 16:9 or Stretched to fit.
-- On the ice the camera shows more to the left and right. Players, text and the score keep their shape.
+**Picture**
+- F1 > **Picture**, or the Video page of the Settings program: 4:3 (original), 3:2, 16:10, 16:9, 21:9, Whole screen or
+  Stretched 4:3.
+- On the ice the camera shows more to the left and right. Players, text and the score keep their shape. The score panels,
+  turbo meters and shot speed sit at the edges of the wider picture, and the clock stays in the middle.
 - In the menus the background art is fitted to the wider picture, and the logos in it keep their shape. So do the team logos,
-  legal and loading screens. The movies are 4:3 and keep that shape, with black at the sides.
+  legal and loading screens. The movies are 4:3 and keep that shape, with a soft, blurred continuation at the sides.
+
+**Borders**
+- F1 > **Border**: six to choose from, or Off for plain black. They show wherever the picture leaves room.
+- Your own: put a PNG in the `borders` folder. `borders/README.txt` in the game's folder tells how.
+
+**Button icons**
+- F1 > **Button icons**: Auto follows the controller or keyboard you used last, or choose Keyboard, Xbox (original), Xbox 360,
+  Xbox One / Series, PlayStation 4, PlayStation 5, Switch Pro or Switch Joy-Con.
+- The game's own button icons and the controller picture in its menus change with it. "PRESS START BUTTON" texts do not.
+
+**Controllers**
+- On Windows the game ignores the controllers while another program is in front.
+
+**RecompLauncher**
+- On Windows the setup step is the game program itself. Button icons follow the controller the launcher reports, and the
+  OPEN FIREWALL button is not shown there, because the launcher allows nothing that needs an administrator.
 
 **Online play**
 - After START GAME every game skips the movies and races through the startup screens, as in 1.0.4, and now also goes past the
   title screen by itself. On the build PC everyone is at the main menu about 7 seconds after START GAME.
 
 **Extras and cheats** (F1 > **EXTRAS**)
+- In an online game the picture goes no wider than 16:9, so nobody sees more of the rink. Borders fill the rest.
 - In an online game ice spray, empty benches and the cheats are off, so every player has the same game. The picture, sharpening
   and ice reflections are each player's own choice.
 - Cheats never change your saved options.
@@ -46,10 +70,10 @@ settings are kept, and you do not need your disc.
 
 | File | SHA-256 |
 | --- | --- |
-| `NHLHitz2003-Setup-1.0.5.exe` | `57b080e209db62bfafbb5bb3d8ef0b86ea737281a7c3fcfa8db4f1bf7e5af632` |
-| `NHLHitz2003-1.0.5-Windows-x64.zip` | `eff04bafa64fb401f372e49631affc8c1af3a0789a679ba660d251636be0f5d4` |
-| `NHLHitz2003-1.0.5-Linux-x64.AppImage` | `028b913d5c03ff0da81151d3a070e90f844957ebb73933dd6717b2ace856114f` |
-| `NHLHitz2003-1.0.5-Linux-x64.tar.gz` | `f276d1c1a54037b860916407c2e979e93f1b36196dbd1035bd8045a3f7f0ee37` |
+| `NHLHitz2003-Setup-1.0.5.exe` | `70f82b9d265fdac565b9d9de65e6ffefcd9ae89292192e2b6547598356853710` |
+| `NHLHitz2003-1.0.5-Windows-x64.zip` | `79bf2a5d38eb8049c25ad742db35d901fbb05a6fbb70dbc2ac84f497ca98ec6c` |
+| `NHLHitz2003-1.0.5-Linux-x64.AppImage` | `1c00a20d82a5bed33c2e323a91ae556d42840bef468d215d91b3b6b17c0272d4` |
+| `NHLHitz2003-1.0.5-Linux-x64.tar.gz` | `92bf309cec82adbf0f171b37cd820697a6eda17a695d3f088ab1bff7d314e63b` |
 
 Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json` for RecompLauncher.
 
@@ -58,7 +82,9 @@ Setup is unsigned: Windows SmartScreen may stop it; choose **More info**, then *
 ## Validation
 
 - Season: Team Report, Standings and the other Season screens opened without a crash, on Windows and Linux.
+- These files: the setup step for RecompLauncher (first time, after an update, no disc, wrong disc), and an online match
+  between two copies on one Windows PC, one in 4:3 and one wider: 5,700 frames, none different.
 - Widescreen on Windows: startup, main menu, options, franchise, season, exhibition setup, loading, a match and the pause menu.
-  On Linux: startup, main menu, choosing teams, and a match. Not every menu was opened.
-- Online, two games on one PC, one in widescreen with every extra on and one in plain 4:3: a match of 6,600 frames, none different.
+  On Linux: startup, choosing teams and players, loading, and the start of a match. Not every menu was opened.
+- Not tested with a real controller: ignoring the controllers while another program is in front.
 - Not confirmed in play: **bulldozer puck** and the **fights** limit. Please report how they work for you.
