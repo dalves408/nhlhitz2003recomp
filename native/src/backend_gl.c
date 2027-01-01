@@ -29,13 +29,13 @@ typedef struct { uint32_t va,w,h,format; GLuint fbo,color,depth,attached_depth; 
  * [display] msaa (1 off, 2, 4, 8) or RECOMP_GL_MSAA; off by default. */
 static int msaa=1,msaa_want=1;
 typedef struct { Nv2aTexture key; uint64_t hash; GLuint id; uint64_t used;
-    unsigned char *snapshot;size_t snapshot_size;int valid,pack_index;uint64_t watch_epoch; } Texture;
+    unsigned char *snapshot;size_t snapshot_size;int valid,pack_index;uint64_t watch_epoch;uint32_t sync;GLuint kept;unsigned calm; } Texture;
 typedef struct { float p[4],color[4],d1[4],tc[4][4],fog; } Vertex;
 static SDL_Window *window;
 static SDL_GLContext context;
 static GLuint program,vao,gpu_vao,vbo,white;
 static const char *const uniform_names[]={"surf","zscale","atest","afunc","aref","use_rc","hdr","hdr2","fogc","stg","uvs","tx0","tx1","tx2","tx3","gaa","gfogmode","gfpx","gfpy","gindexed","wide","iceclear","rbase"};
-typedef struct {GLuint id,vs;int generic;uint32_t key[36];GLint locations[23];
+typedef struct {GLuint id,vs;int generic;uint32_t key[37];GLint locations[23];
     uint8_t uniform_valid[23];uint32_t uniform_words[23][64];} ShaderProgram;
 static ShaderProgram programs[512],*active_program;
 static unsigned program_count;
@@ -135,12 +135,22 @@ static const char *vs_source=
     "gl_Position=vec4((p.xy/surf*2.0-1.0)*vec2(wide,1.0)*w,(clamp(p.z*zscale,0.0,1.0)*2.0-1.0)*w,w);\n"
     "v_color=color;v_d1=d1;v_tc[0]=tc0;v_tc[1]=tc1;v_tc[2]=tc2;v_tc[3]=tc3;v_fog=fog;}\n";
 
+#include "gl_rc_glsl.inc"
+/* Transform feedback is there to check the vertex programs; it also keeps every output alive, used or not. */
+static int feedback_wanted(void)
+{
+#ifdef HITZ_GLES
+    static int on=-1;if(on<0){const char *v=getenv("RECOMP_GPUVS_VERIFY");on=v&&atoi(v)!=0;}return on;
+#else
+    return 1;
+#endif
+}
 static ShaderProgram *make_program(const char *source,GLuint vs)
 {
     ShaderProgram *p=&programs[program_count++];
     GLuint fs=shader(GL_FRAGMENT_SHADER,source);p->id=glCreateProgram();p->vs=vs;p->generic=1;
     glAttachShader(p->id,vs);glAttachShader(p->id,fs);
-    if(vs!=vertex_shader){const char *varyings[]={"raw_position","v_color","v_d1","v_tc","v_fog"};glTransformFeedbackVaryings(p->id,5,varyings,GL_INTERLEAVED_ATTRIBS);}
+    if(vs!=vertex_shader&&feedback_wanted()){const char *varyings[]={"raw_position","v_color","v_d1","v_tc","v_fog"};glTransformFeedbackVaryings(p->id,5,varyings,GL_INTERLEAVED_ATTRIBS);}
     glLinkProgram(p->id);GLint ok;glGetProgramiv(p->id,GL_LINK_STATUS,&ok);
     if(!ok){char log[8192];glGetProgramInfoLog(p->id,sizeof(log),NULL,log);fprintf(stderr,"[GL-LINK] %s\n",log);exit(1);}
     glDeleteShader(fs);glUseProgram(p->id);program=p->id;
@@ -152,28 +162,55 @@ static ShaderProgram *make_program(const char *source,GLuint vs)
     return p;
 }
 static void prewarm_note_program(const uint32_t *key,GLuint vs);
-static void select_program(const Nv2aCombiner *rc,GLuint vs)
+static int program_interpreted(void)
+{   /* RECOMP_GL_RC_INTERPRET=1: the interpreter with its setup as constants, as it was, to compare with */
+    static int on=-1;if(on<0){const char *v=getenv("RECOMP_GL_RC_INTERPRET");on=v&&atoi(v)!=0;}return on;
+}
+static ShaderProgram *build_program(const uint32_t key[RC_KEY_WORDS],GLuint vs)
 {
-    ShaderProgram *p=&programs[0];
-    for(unsigned i=0;i<program_count;i++)if(programs[i].generic&&programs[i].vs==vs){p=&programs[i];break;}
-    ShaderProgram *fallback=p;
-    if(rc){uint32_t key[36]={rc->control,rc->stage_program,rc->final0,rc->final1};
-        for(int i=0;i<8;i++){key[4+4*i]=rc->color_icw[i];key[5+4*i]=rc->alpha_icw[i];key[6+4*i]=rc->color_ocw[i];key[7+4*i]=rc->alpha_ocw[i];}
-        for(unsigned i=1;i<program_count;i++)if(!programs[i].generic&&programs[i].vs==vs&&!memcmp(key,programs[i].key,sizeof(key))){p=&programs[i];break;}
-        if(p==fallback&&program_count<512){
-            char prefix[4096];int n=snprintf(prefix,sizeof(prefix),"#version 330 core\n#define RC_SPECIALIZED\n#define RC_H0 %uu\n#define RC_H1 %uu\n#define RC_H2 %uu\n#define RC_H3 %uu\n#define RC_WORDS ",key[0],key[1],key[2],key[3]);
-            for(int i=0;i<8;i++)n+=snprintf(prefix+n,sizeof(prefix)-(size_t)n,"%suvec4(%uu,%uu,%uu,%uu)",i?",":"",key[4+4*i],key[5+4*i],key[6+4*i],key[7+4*i]);
-            prefix[n++]='\n';prefix[n]=0;
-            const char *body=strchr(fragment_source,'\n')+1;size_t len=strlen(body)+n+1;char *src=malloc(len);
-            if(!src)fatal("shader allocation");strcpy(src,prefix);strcat(src,body);p=make_program(src,vs);p->generic=0;memcpy(p->key,key,sizeof(key));free(src);prewarm_note_program(key,vs);
-            fprintf(stderr,"[GL-SPECIALIZE] shader=%u stages=%u\n",program_count-1,rc->control&255);
-        }
+    ShaderProgram *p;char *src;
+    if(program_count>=512)return NULL;
+    if(program_interpreted()){
+        char prefix[4096];int n;const char *body=strchr(fragment_source,'\n')+1;
+        if(key[36]&RCV_PLAIN)return NULL;
+        n=snprintf(prefix,sizeof(prefix),"#version 330 core\n#define RC_SPECIALIZED\n#define RC_H0 %uu\n#define RC_H1 %uu\n#define RC_H2 %uu\n#define RC_H3 %uu\n#define RC_WORDS ",key[0],key[1],key[2],key[3]);
+        for(int i=0;i<8;i++)n+=snprintf(prefix+n,sizeof(prefix)-(size_t)n,"%suvec4(%uu,%uu,%uu,%uu)",i?",":"",key[4+4*i],key[5+4*i],key[6+4*i],key[7+4*i]);
+        prefix[n++]='\n';prefix[n]=0;src=malloc(strlen(body)+(size_t)n+1);
+        if(src){strcpy(src,prefix);strcat(src,body);}
+    }else src=rc_fragment_source(key);
+    if(!src)fatal("shader allocation");
+    p=make_program(src,vs);p->generic=0;memcpy(p->key,key,sizeof(p->key));free(src);prewarm_note_program(key,vs);
+    fprintf(stderr,"[GL-SPECIALIZE] shader=%u stages=%u kind=%02X\n",program_count-1,key[0]&255,key[36]);
+    return p;
+}
+static void use_program(ShaderProgram *p){active_program=p;if(program!=p->id){program=p->id;glUseProgram(program);}}
+/* The program for this combiner setup (NULL: none), alpha test and picture fitting (warp, clear: nv2a.frag's iceclear). */
+static void select_program(const Nv2aCombiner *rc,GLuint vs,const Nv2aRenderState *rs,float iceclear)
+{
+    uint32_t key[RC_KEY_WORDS]={0};ShaderProgram *p=NULL;
+    if(rc){key[0]=rc->control;key[1]=rc->stage_program;key[2]=rc->final0;key[3]=rc->final1;
+        unsigned n=rc->control&255;                 /* stages past the count hold leftovers of other effects */
+        for(unsigned i=0;i<8&&i<n;i++){key[4+4*i]=rc->color_icw[i];key[5+4*i]=rc->alpha_icw[i];key[6+4*i]=rc->color_ocw[i];key[7+4*i]=rc->alpha_ocw[i];}
+        for(int i=0;i<4;i++)if((key[1]>>(i*5)&31)==5)key[36]|=RCV_CLIP;
+    }else key[36]=RCV_PLAIN;
+    if(!program_interpreted()){                     /* the interpreter reads these from its uniforms */
+        unsigned func=rs->alpha_func>=0x200?rs->alpha_func-0x200:rs->alpha_func;
+        if(rs->alpha_test_enable&&func<7)key[36]|=RCV_ATEST|func;
+        if(iceclear<0)key[36]|=RCV_WARP;else if(iceclear>0&&rc)key[36]|=RCV_CLEAR;
     }
-    active_program=p;if(program!=p->id){program=p->id;glUseProgram(program);}
+    if(active_program&&active_program->vs==vs&&!active_program->generic&&!memcmp(key,active_program->key,sizeof(key)))return;
+    for(unsigned i=1;i<program_count;i++)if(programs[i].vs==vs&&!programs[i].generic&&!memcmp(key,programs[i].key,sizeof(key))){p=&programs[i];break;}
+    if(!p)p=build_program(key,vs);
+    for(unsigned i=0;!p&&i<program_count;i++)if(programs[i].generic&&programs[i].vs==vs)p=&programs[i];
+    if(!p&&program_count<512){p=make_program(fragment_source,vs);}   /* the interpreter without combiners */
+    use_program(p?p:&programs[0]);
 }
 
 static void ov_settings_load(void);static void ov_settings_after_init(void);static int aniso_dirty;   /* JOJO item 14, gl_overlay.inc */
 static void prewarm_load(void);
+#ifdef HITZ_GLES
+static int vertex_index_mode(void);static uint8_t *es_ring_room(size_t n);
+#endif
 static void init(void)
 {
     if(window)return;
@@ -241,6 +278,11 @@ static void init(void)
     atexit(hitz_gl_pack_shutdown);
     hitz_linux_performance_init();atexit(hitz_linux_performance_shutdown);
     prewarm_load();
+#ifdef HITZ_GLES
+    {const char *v=getenv("RECOMP_GL_VERTEX_INPLACE");if(!v||atoi(v))nv2a_gpuvs_room=es_ring_room;
+     v=getenv("RECOMP_GL_VERTEX_STRIPS");nv2a_gpuvs_strips=vertex_index_mode()&&(!v||atoi(v));}
+    {extern void hitz_android_place_threads(void);hitz_android_place_threads();}
+#endif
     last_report=last_present=SDL_GetPerformanceCounter();
 }
 
@@ -332,6 +374,7 @@ static size_t texture_span(const Nv2aTexture *t)
     return off+n<=64ull*1024*1024?n:0;
 }
 #include "texture_memory_hash.h"
+#include "d3d8_swizzle.h"
 #include "gl_texture_watch.inc"
 #include "gl_texture_workers.inc"
 static void snapshot_release(Texture *e)
@@ -366,12 +409,34 @@ static int decode_texture(const Nv2aTexture *t,uint32_t *out)
     if(frame_csv)decode_ticks+=SDL_GetPerformanceCounter()-begin;
     decode_count++;return ok;
 }
+/* Unchanged since it was compared, because the game has had no sign since then that it may change it
+ * (nv2a_gpu_sync_count). RECOMP_GL_TEXTURE_EPOCH: 1 on (the default on phones, which have no page tracking), 2 compares
+ * all the same and counts what would have been missed. */
+extern uint32_t nv2a_gpu_sync_count __attribute__((weak));
+static uint64_t epoch_skips,epoch_missed;
+static int texture_epoch_mode(void)
+{
+    static int mode=-1;
+    if(mode<0){const char *v=getenv("RECOMP_GL_TEXTURE_EPOCH");
+#ifdef HITZ_GLES
+        mode=v?atoi(v):1;
+#else
+        mode=v?atoi(v):0;
+#endif
+        if(!&nv2a_gpu_sync_count)mode=0;}
+    return mode;
+}
 #include "gl_texture_reuse.inc"
+#include "gl_texture_kept.inc"
 static GLuint texture(const Nv2aTexture *t)
 {
     sampled_mips=1;
     if(!t||!t->width||!t->height||t->width>4096||t->height>4096)return white;
     for(int i=0;i<32;i++)if(targets[i].color&&targets[i].va==t->offset&&targets[i].w==t->width&&targets[i].h==t->height){resolve(&targets[i]);return targets[i].color;}
+    /* Swizzled and block-compressed textures have no pitch; the register keeps one from an earlier linear texture. Taken
+     * for real it made a 128 KB picture 256 KB long, and every change to its neighbour decoded and uploaded it again. */
+    Nv2aTexture plain;
+    if(t->pitch&&(d3d8_format_is_swizzled(t->color)||d3d8_format_dxt_block_bytes(t->color))){plain=*t;plain.pitch=0;t=&plain;}
     size_t count=(size_t)t->width*t->height;
     if(pixel_cap<count){uint32_t *p=realloc(pixels,count*4);if(!p)fatal("texture allocation");pixels=p;pixel_cap=count;}
     ptrdiff_t base=xbox_GetMemoryOffset();size_t span=texture_span(t);
@@ -383,7 +448,7 @@ static GLuint texture(const Nv2aTexture *t)
     if(tex_index<0){const char *v=getenv("RECOMP_GL_TEXTURE_INDEX");tex_index=v&&v[0]=='1';}
     uint32_t th=0;
     if(tex_index){const unsigned char *k=(const unsigned char *)t;uint32_t h=2166136261u;
-        for(size_t i=0;i<sizeof(*t);i++){h^=k[i];h*=16777619u;}th=(h^(h>>12))&4095u;
+        for(size_t i=0;i+4<=sizeof(*t);i+=4){uint32_t w;memcpy(&w,k+i,4);h=(h^w)*16777619u;h^=h>>15;}th=(h^(h>>12))&4095u;
         Texture *c=&textures[tex_slot[th]];if(c->id&&!memcmp(&c->key,t,sizeof(*t)))e=c;}
     if(!e)for(int i=0;i<1024;i++){
         if(textures[i].id&&!memcmp(&textures[i].key,t,sizeof(*t))){e=&textures[i];break;}
@@ -394,28 +459,39 @@ static GLuint texture(const Nv2aTexture *t)
     if(tex_index)tex_slot[th]=(uint16_t)(e-textures);
     const unsigned char *raw=base&&span?(const unsigned char *)((uintptr_t)base+t->offset):NULL;
     uint64_t hash_start=frame_csv?SDL_GetPerformanceCounter():0,hash=0;int defer_hash=0;
-    int changed=!e->valid;
-    if(raw){
+    int changed=!e->valid,epoch=texture_epoch_mode();
+    uint32_t sync=epoch?nv2a_gpu_sync_count:0;
+    if(raw&&epoch==1&&!changed&&e->sync==sync){epoch_skips++;hash=e->hash;}
+    else if(raw){
         /* Exact byte comparisons avoid serial hashing for resident textures.
          * The bounded snapshot cache retains every-use validation and catches
          * writes anywhere in a texture, even between draws in one frame. */
         if(!changed&&e->watch_epoch==watch_epoch&&watch_clean_slot((int)(e-textures),raw,span)){hash=e->hash;watch_skips++;watch_skip_bytes+=span;}
         else {
         if(watch_on>0)watch_fallbacks++;
-        if(e->snapshot)changed|=cw_memcmp(e->snapshot,raw,span);
+        if(e->snapshot&&!changed&&span>=8192&&e->calm>=CALM_AFTER&&calm_on()){changed=calm_differs(e->snapshot,raw,span,e->calm++);hashed_bytes-=span-span/8;}
+        else if(e->snapshot)changed|=cw_memcmp(e->snapshot,raw,span);
         else if(changed&&watch_fast>0)defer_hash=1;   /* item 10: new texture, hash only if no snapshot is kept */
         else {hash=texture_memory_hash(raw,span);changed|=e->hash!=hash;}
         hashed_bytes+=span;}
+        if(epoch==2&&e->valid&&e->sync==sync){epoch_skips++;if(changed&&epoch_missed++<20)fprintf(stderr,"[GL-EPOCH] MISSED change in %08X %ux%u\n",t->offset,t->width,t->height);}
     }
     if(frame_csv)hash_ticks+=SDL_GetPerformanceCounter()-hash_start;
-    texture_bind(e->id);
+    {static int log=-1;if(log<0)log=getenv("RECOMP_GL_CHANGE_LOG")!=NULL;
+     if(log&&changed)fprintf(stderr,"[GL-CHANGE] flip %llu %08X %ux%u fmt %02X levels %u bytes %zu%s\n",(unsigned long long)flips,t->offset,t->width,t->height,t->color,t->levels,span,e->valid?"":" new");}
+    if(changed)e->calm=0;else if(e->calm<CALM_AFTER)e->calm++;
+    texture_bind(e->kept?e->kept:e->id);
     if(!raw){if(!decode_texture(t,pixels))return white;hash=hash_pixels(pixels,count);changed|=e->hash!=hash;}
     if(changed){
         /* JOJO item 12: exact content reuse (RECOMP_GL_TEXTURE_REUSE=1). */
-        int can_reuse=raw&&!hitz_gl_pack_active(scale)&&reuse_enabled(t,span);uint64_t rh=0;
-        if(can_reuse&&reuse_try(t,raw,span,e->id,&rh)){upload_count++;e->pack_index=-1;}
+        int fill=0;GLuint keep=raw&&!hitz_gl_pack_active(scale)?kept_get(t,raw,span,&fill):0;
+        if(!keep&&e->kept)texture_bind(e->id);else if(keep)texture_bind(keep);
+        e->kept=keep;
+        int can_reuse=!keep&&raw&&!hitz_gl_pack_active(scale)&&reuse_enabled(t,span);uint64_t rh=0;
+        if(keep&&!fill)e->pack_index=-1;
+        else if(can_reuse&&reuse_try(t,raw,span,e->id,&rh)){upload_count++;e->pack_index=-1;}
         else {
-        if(raw&&!decode_texture(t,pixels))return white;
+        if(raw&&!decode_texture(t,pixels)){for(int i=0;keep&&i<512;i++)if(kept[i].tex==keep){kept_drop(&kept[i]);break;}return white;}
         glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t->width,t->height,0,GL_BGRA,GL_UNSIGNED_BYTE,pixels);upload_count++;
         if(can_reuse)reuse_store(t,raw,span,e->id,rh);
         e->pack_index=-1;
@@ -426,13 +502,13 @@ static GLuint texture(const Nv2aTexture *t)
         }
     if(raw){int allocated=snapshot_allocate(e,span);if(e->snapshot&&(changed||allocated))memcpy(e->snapshot,raw,span);}
     if(defer_hash&&!e->snapshot){hash=texture_memory_hash(raw,span);hashed_bytes+=span;}
-    e->hash=hash;e->valid=1;e->watch_epoch=raw?watch_epoch:0;
+    e->hash=hash;e->valid=1;e->sync=sync;e->watch_epoch=raw?watch_epoch:0;
     e->used=flips;
     if(hitz_gl_pack_active(scale)&&e->pack_index>=0){
         GLuint replacement=hitz_gl_pack_get(e->pack_index,flips,&sampled_mips);
         if(replacement)return replacement;
     }
-    return e->id;
+    return e->kept?e->kept:e->id;
 }
 
 static void clear(const Nv2aSurface *s,const Nv2aRenderState *rs,uint32_t flags,uint32_t argb,uint32_t zs)
@@ -509,9 +585,10 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
         v->tc[0][0]=a->u;v->tc[0][1]=a->v;
         if(x&&x->ext){memcpy(v->d1,x->ext[i].d1,16);memcpy(v->tc,x->ext[i].tc,sizeof(v->tc));v->fog=x->ext[i].fog;}
     }
-    select_program(x?x->rc:NULL,vs);glBindVertexArray(gpu?gpu_vao:vao);
+    float clearness=nhl_wide_warp?(float)-nhl_wide_warp:nhl_ice_clear;
+    select_program(x?x->rc:NULL,vs,rs,clearness);glBindVertexArray(gpu?gpu_vao:vao);
     if(!gpu){glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,b->count*sizeof(Vertex),vertices,GL_STREAM_DRAW);}
-    uniform1f(U_CLEAR,nhl_wide_warp?(float)-nhl_wide_warp:nhl_ice_clear);uniform1f(U_WIDE,r->w==640&&r->h==480?nhl_wide_squeeze:1.f);
+    uniform1f(U_CLEAR,clearness);uniform1f(U_WIDE,r->w==640&&r->h==480?nhl_wide_squeeze:1.f);
     uniform2f(U_SURF,r->w,r->h);uniform1f(U_ZSCALE,rs->depth_max>1?1.f/rs->depth_max:1.f);
     uniform1ui(U_ATEST,rs->alpha_test_enable);uniform1ui(U_AFUNC,rs->alpha_func>=0x200?rs->alpha_func-0x200:rs->alpha_func);uniform1f(U_AREF,rs->alpha_ref);
     uniform1ui(U_USE_RC,x&&x->rc?1:0);
@@ -647,6 +724,7 @@ static void flip(void)
             if(title_stats)SDL_SetWindowTitle(window,title);
         }
         ov_fps_hud_set((float)fps,cpu,gpu,(int)(per_frame+.5));
+        if(getenv("RECOMP_PERF_LOG")&&texture_epoch_mode())fprintf(stderr,"[GL-EPOCH] uses without comparing %llu, missed changes %llu, signals %u; kept %llu used again, %llu new, %zu MB\n",(unsigned long long)epoch_skips,(unsigned long long)epoch_missed,nv2a_gpu_sync_count,(unsigned long long)kept_hits,(unsigned long long)kept_misses,kept_bytes>>20);
         if(getenv("RECOMP_PERF_LOG"))fprintf(stderr,"[PERF] fps=%.3f process_cpu_pct=%d gpu_pct=%d logical_cpu_normalized=1 draws_per_frame=%.1f\n",fps,cpu,gpu,per_frame);
         if(getenv("RECOMP_PERF_LOG")&&watch_on>0)fprintf(stderr,"[GL] texture watch max_aliases=%u maps=%u\n",watch_max_aliases,watch_nmaps);
         title_flips=flips+1;title_draws=0;last_report=now;if(frame_csv)fflush(frame_csv);

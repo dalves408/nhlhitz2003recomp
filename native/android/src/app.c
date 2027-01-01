@@ -1,4 +1,7 @@
 /* What the game's start needs on Android: its folders, a log file, and a test run's environment. */
+#ifndef _GNU_SOURCE
+#define _GNU_SOURCE
+#endif
 #include <SDL3/SDL.h>
 #include <android/log.h>
 #include <jni.h>
@@ -7,6 +10,8 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sched.h>
+#include <sys/resource.h>
 #include <sys/stat.h>
 #include <ucontext.h>
 #include <unistd.h>
@@ -31,6 +36,52 @@ static bool SDLCALL away(void *u, SDL_Event *e)
     return true;
 }
 
+/* Chips mix fast and slow cores, and the system moves a thread that sleeps a lot to a slow one. The game's own thread
+ * and the one that draws take turns waiting for each other, so both stay on the faster kinds of core. The rest is free. */
+static pid_t s_game_tid;
+static long core_speed(int c)
+{
+    static const char *const what[2] = { "cpu_capacity", "cpufreq/cpuinfo_max_freq" };
+    for (int i = 0; i < 2; i++) {
+        char p[96]; long v = 0; FILE *f;
+        snprintf(p, sizeof p, "/sys/devices/system/cpu/cpu%d/%s", c, what[i]);
+        if ((f = fopen(p, "r"))) { if (fscanf(f, "%ld", &v) != 1) v = 0; fclose(f); }
+        if (v > 0) return v;
+    }
+    return 0;
+}
+void hitz_android_place_threads(void)           /* from the drawing thread */
+{
+    const char *v = getenv("RECOMP_FAST_CORES");
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF), fast = 0;
+    long speed[64], low = 0;
+    cpu_set_t set;
+    if (v && !atoi(v)) return;
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) { speed[i] = core_speed(i); if (!speed[i]) return; if (!low || speed[i] < low) low = speed[i]; }
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) if (speed[i] > low) { CPU_SET(i, &set); fast++; }
+    if (fast >= 2) {
+        sched_setaffinity(gettid(), sizeof set, &set);
+        if (s_game_tid) sched_setaffinity(s_game_tid, sizeof set, &set);
+    }
+    setpriority(PRIO_PROCESS, (id_t)gettid(), -8);
+    if (s_game_tid) setpriority(PRIO_PROCESS, (id_t)s_game_tid, -8);
+    fprintf(stderr, "[APP] %d cores, %d fast: game and drawing %s\n", n, fast, fast >= 2 ? "on the fast ones" : "anywhere");
+}
+
+void hitz_android_slow_cores(pthread_t t)       /* for helpers: the fast cores belong to the two threads above */
+{
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF), slow = 0;
+    long low = 0;
+    cpu_set_t set;
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) { long v = core_speed(i); if (!v) return; if (!low || v < low) low = v; }
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) if (core_speed(i) == low) { CPU_SET(i, &set); slow++; }
+    if (slow >= 2 && slow < n) sched_setaffinity(pthread_gettid_np(t), sizeof set, &set);
+}
+
 static void env_file(const char *path)
 {
     char line[4096];
@@ -49,6 +100,7 @@ static void env_file(const char *path)
 void hitz_android_start(void)
 {
     const char *d = SDL_GetAndroidExternalStoragePath();
+    s_game_tid = gettid();
     char p[1200];
     int fd;
     if (!d) d = SDL_GetAndroidInternalStoragePath();
@@ -62,6 +114,7 @@ void hitz_android_start(void)
     snprintf(p, sizeof p, "%s/game_files", s_dir); setenv("HITZ_GAME_DIR", p, 1);
     snprintf(p, sizeof p, "%s/app/shaders", s_dir); setenv("HITZ_SHADER_DIR", p, 1);
     snprintf(p, sizeof p, "%s/app/art", s_dir); setenv("HITZ_UI_ART", p, 1);
+    snprintf(p, sizeof p, "%s/data/effects.txt", s_dir); setenv("RECOMP_GL_SHADER_PREWARM", p, 1);   /* built at the start, not mid-match */
     snprintf(p, sizeof p, "%s/restart.env", s_dir);     /* left by hitz_android_restart() for this start alone */
     env_file(p);
     unlink(p);
@@ -69,6 +122,10 @@ void hitz_android_start(void)
     snprintf(p, sizeof p, "%s/env.txt", s_dir);
     env_file(p);
 #endif
+    setenv("RECOMP_GL_TEXTURE_INDEX", "1", 0);
+    setenv("RECOMP_PB_KICK_EARLY", "1", 0);             /* the game goes on while its last commands are drawn */
+    setenv("RECOMP_GL_WORKERS", "3", 0);                /* helpers that compare large textures */
+    setenv("RECOMP_GL_VERTEX_INDEXED", "1", 0);         /* points shared by triangles are worked out once */
     setenv("RECOMP_GL_FULLSCREEN", "1", 0);             /* hides the system's bars */
     setenv("RECOMP_GL_VSYNC", "1", 0);                  /* the screen takes no more anyway; without it frames pile up */
     SDL_SetHint(SDL_HINT_ANDROID_TRAP_BACK_BUTTON, "1");

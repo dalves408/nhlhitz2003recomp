@@ -7,6 +7,8 @@
  * back for sampled draws and compares them with the CPU interpreter. */
 
 #define GVS_BLOCK_MAX (6u << 20)
+uint8_t *(*nv2a_gpuvs_room)(size_t bytes);
+int nv2a_gpuvs_strips;
 typedef struct { uint64_t lo, hi; uint32_t attr; } GvsSeg;
 enum { GF_PRIM, GF_PROG, GF_ATTR, GF_BIG, GF_SPARSE, GF_BACKEND, GF_ZOFF, GF_STATE, GF_N };
 static const char *const s_gf_name[GF_N] = { "prim", "prog", "attr", "big", "sparse", "backend", "zoff", "state" };
@@ -55,11 +57,11 @@ static int gvs_ffp_attr_present(const VertexAttr *a)
            (a->type <= 2 || a->type == 4 || a->type == 5 || a->type == 6);
 }
 
-static void gvs_ffp_pack(void)
+static void gvs_ffp_pack(uint8_t *to)
 {
-    float *c = (float *)(s_gvs_blk + GVS_OFF_CONST);
+    static float c[GVS_OFF_ATTR / 4];
     uint32_t opts[4], slots[4];
-    memset(c, 0, GVS_OFF_ATTR);
+    memset(c, 0, sizeof c);
     memcpy(c, s_gpu.composite, 64);
     memcpy(c + 16, &s_reg[0x0480 / 4], 48);
     c[28] = reg_f(0x0A10); c[29] = reg_f(0x0A14); c[30] = reg_f(0x0A18); c[31] = reg_f(0x03B4);
@@ -74,6 +76,7 @@ static void gvs_ffp_pack(void)
     slots[1] = (uint32_t)(texcoord_attr() - s_gpu.attr);
     slots[2] = gvs_ffp_attr_present(color_attr()); slots[3] = 0;
     memcpy(c + 75 * 4, slots, sizeof slots);
+    memcpy(to + GVS_OFF_CONST, c, sizeof c);
 }
 
 static void gvs_stats(void)
@@ -116,7 +119,7 @@ static void gvs_ffp_fixture(uint32_t index, const Nv2aVshOutput *ref)
     const char *prefix = getenv("RECOMP_GPUFFP_FIXTURE");
     float data[92][4]; unsigned a; char path[512]; FILE *f;
     if (!prefix || count >= 8) return;
-    memcpy(data, s_gvs_blk + GVS_OFF_CONST, 76*16);
+    memcpy(data, s_gvs.block + GVS_OFF_CONST, 76*16);
     for (a=0;a<16;a++) {
         if (!fetch_attr(&s_gpu.attr[a],index,data[76+a]))
             memcpy(data[76+a],s_gpu.imm_attr[a],16);
@@ -193,6 +196,7 @@ static int gvs_try_impl(void)
     float *imm;
     uint32_t *desc;
     const float *c59;
+    uint8_t *blk;                                /* the back end's own memory when it has room, else s_gvs_blk */
     int ffp = !batch_uses_program() && batch_is_ffp() && gvs_ffp_on();
 
     if (on < 0) {
@@ -238,6 +242,7 @@ static int gvs_try_impl(void)
 
     if (!s_gvs_blk && !(s_gvs_blk = (uint8_t *)malloc(GVS_BLOCK_MAX)))
         return gvs_fail(GF_BIG, n);
+    blk = s_gvs_blk;
     if (verify && !s_gvs_vout)
         s_gvs_vout = (float *)malloc(4096 * 29 * sizeof(float));
     {
@@ -315,15 +320,21 @@ static int gvs_try_impl(void)
     if (copied > 32768u + 16u * (uint64_t)n)
         return gvs_fail(GF_SPARSE, n);
 
-    ni = (nidx * 4u + 15u) & ~15u;
+    if (s_gpu.prim == NV_PRIM_TRIANGLE_STRIP && nv2a_gpuvs_strips && !s_gvs.verify) s_gvs.strip = n;
+    ni = ((s_gvs.strip ? n : nidx) * 4u + 15u) & ~15u;
     pos = GVS_OFF_IDX + ni;
+    if (nv2a_gpuvs_room && !s_gvs.verify) {
+        uint64_t most = (uint64_t)pos + copied + 32u * (uint64_t)nm;
+        uint8_t *room = most <= GVS_BLOCK_MAX ? nv2a_gpuvs_room((size_t)most) : NULL;
+        if (room) blk = room;
+    }
     for (i = 0; i < nm; i++) {
         uint64_t len = mseg[i].hi - mseg[i].lo;
         uint32_t p = (pos + 15u) & ~15u;
         p += (uint32_t)(mseg[i].lo & 15u);
         if ((uint64_t)p + len > GVS_BLOCK_MAX)
             return gvs_fail(GF_BIG, n);
-        memcpy(s_gvs_blk + p, (s_gpu.inline_active ? (const uint8_t *)s_gpu.inline_buf : mem) + mseg[i].lo, (size_t)len);
+        memcpy(blk + p, (s_gpu.inline_active ? (const uint8_t *)s_gpu.inline_buf : mem) + mseg[i].lo, (size_t)len);
         segpos[i] = p;
         pos = p + (uint32_t)len;
     }
@@ -337,12 +348,14 @@ static int gvs_try_impl(void)
         desc[a * 4 + 2] = at->type | (at->size < 4 ? at->size : 4u) << 8;
         desc[a * 4 + 3] = 0;
     }
-    if (ffp) gvs_ffp_pack(); /* fills its own constants; do not copy a table immediately overwritten */
-    else memcpy(s_gvs_blk + GVS_OFF_CONST, nv2a_vsh_constant(0), NV2A_VSH_CONSTANTS * 16u);
+    if (blk != s_gvs_blk) memcpy(blk + GVS_OFF_ATTR, s_gvs_blk + GVS_OFF_ATTR, GVS_OFF_IDX - GVS_OFF_ATTR);
+    if (ffp) gvs_ffp_pack(blk); /* fills its own constants; do not copy a table immediately overwritten */
+    else memcpy(blk + GVS_OFF_CONST, nv2a_vsh_constant(0), NV2A_VSH_CONSTANTS * 16u);
 
     /* triangle-list index array, in the CPU path's assembly order */
-    ib = (uint32_t *)(s_gvs_blk + GVS_OFF_IDX);
-    {
+    ib = (uint32_t *)(blk + GVS_OFF_IDX);
+    if (s_gvs.strip) memcpy(ib, s_gpu.idx, n * 4u);
+    else {
         uint32_t o = 0;
         switch (s_gpu.prim) {
         case NV_PRIM_TRIANGLES:
@@ -370,7 +383,7 @@ static int gvs_try_impl(void)
         default: break;
         }
     }
-    s_gvs.block = s_gvs_blk;
+    s_gvs.block = blk;
     s_gvs.block_bytes = pos;
     s_gvs_guest_bytes+=copied;
     s_gvs.nidx = nidx;

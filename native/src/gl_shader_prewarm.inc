@@ -12,7 +12,7 @@ static void prewarm_note_vs(const Nv2aGpuVs *e){
     fputc('\n',prewarm_out);fflush(prewarm_out);}
 static void prewarm_note_program(const uint32_t *key,GLuint vs){
     if(!prewarm_out||prewarm_replaying)return;int vi=prewarm_vs_index(vs);if(vi<-1)return;
-    fprintf(prewarm_out,"P %d",vi);for(int i=0;i<36;i++)fprintf(prewarm_out," %x",key[i]);
+    fprintf(prewarm_out,"Q %d",vi);for(int i=0;i<RC_KEY_WORDS;i++)fprintf(prewarm_out," %x",key[i]);
     fputc('\n',prewarm_out);fflush(prewarm_out);}
 static void prewarm_load(void){
     const char *path=getenv("RECOMP_GL_SHADER_PREWARM");if(!path||!*path)return;
@@ -23,12 +23,10 @@ static void prewarm_load(void){
             if(tag[0]=='V'){memset(&e,0,sizeof(e));if(fscanf(f,"%u %u %u %u",&e.fixed_function,&e.hash,&e.nslots,&e.input_mask)!=4||e.nslots>NV2A_VSH_SLOTS_MAX)break;
                 for(uint32_t i=0;i<e.nslots;i++)for(int j=0;j<4;j++)if(fscanf(f,"%x",&e.prog[i][j])!=1)goto done;
                 GLuint vs=gpu_vertex_shader(&e);if(vcount<64)vmap[vcount++]=vs;nv++;}
-            else if(tag[0]=='P'){int vi;uint32_t k[36];if(fscanf(f,"%d",&vi)!=1)break;
-                for(int i=0;i<36;i++)if(fscanf(f,"%x",&k[i])!=1)goto done;
-                GLuint vs=vi<0?vertex_shader:(unsigned)vi<vcount?vmap[vi]:0;if(!vs)continue;
-                Nv2aCombiner rc;memset(&rc,0,sizeof(rc));rc.control=k[0];rc.stage_program=k[1];rc.final0=k[2];rc.final1=k[3];
-                for(int i=0;i<8;i++){rc.color_icw[i]=k[4+4*i];rc.alpha_icw[i]=k[5+4*i];rc.color_ocw[i]=k[6+4*i];rc.alpha_ocw[i]=k[7+4*i];}
-                unsigned before=program_count;select_program(&rc,vs);if(program_count>before)np++;}
+            else if(tag[0]=='Q'){int vi;uint32_t k[RC_KEY_WORDS];if(fscanf(f,"%d",&vi)!=1)break;
+                for(int i=0;i<RC_KEY_WORDS;i++)if(fscanf(f,"%x",&k[i])!=1)goto done;
+                GLuint vs=vi<0?vertex_shader:(unsigned)vi<vcount?vmap[vi]:0;if(vs&&build_program(k,vs))np++;}
+            else if(tag[0]=='P'){for(int i=0;i<37;i++){uint32_t old;if(fscanf(f,"%x",&old)!=1)goto done;}}   /* an older key: built again on demand */
             else break;}
 done:   fclose(f);prewarm_replaying=0;glFinish();
         active_program=&programs[0];program=programs[0].id;glUseProgram(program);}

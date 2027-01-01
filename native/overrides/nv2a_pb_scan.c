@@ -58,6 +58,8 @@ static int s_scan_enabled = -1;
 /* Clears the NV2A request bits (xbox_memory_layout.c); called every 256
  * words while executing, so kickoffs are answered mid-walk. */
 extern void xbox_Nv2aAckBusyBits(void);
+extern void xbox_Nv2aAckKick(void);
+extern volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset);
 static uint32_t s_ack_tick;
 
 /* Either switch, read once. The answer "not set" has to be cached as well as
@@ -497,14 +499,33 @@ uint32_t g_pb_scan_wrap_target;
 static int s_in_call;
 int nv2a_pb_scan_in_call(void) { return s_in_call; }
 
+/* RECOMP_PB_KICK_EARLY=1 (the default on phones): D3D's KickOff sets a bit and waits until the GPU clears it, which only
+ * says that the GPU has seen the new commands, not that it has drawn them. Answered after the whole segment, the title
+ * stood still while its last one was drawn, and the two took turns instead of working side by side. */
+static volatile uint32_t *kick_register(void)
+{
+    static int on = -1;
+    static volatile uint32_t *r;
+    if (on < 0) {
+        const char *e = getenv("RECOMP_PB_KICK_EARLY");
+        on = e && atoi(e) != 0;
+    }
+    if (on && !r) r = xbox_Nv2aRegPtr(0x100410);
+    return r;
+}
+
 static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
                                 uint32_t *jumps, uint32_t *unknown)
 {
     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
     uint32_t words = 0;
+    volatile uint32_t *kick = kick_register();
 
     while (va < end_va && words < 0x100000u) {
         uint32_t w = *(const uint32_t *)(mem + va);
+        if (kick && (*kick & 0x10000u))
+            { static int full = -1; if (full < 0) { const char *e = getenv("RECOMP_PB_KICK_EARLY"); full = e && atoi(e) == 2; }
+              if (full) xbox_Nv2aAckBusyBits(); else xbox_Nv2aAckKick(); }
         va += 4;
         words++;
 

@@ -129,9 +129,10 @@ static GLuint gpu_vertex_shader(const Nv2aGpuVs *e)
     if(epoxy_gl_version()<43)return 0;
 #endif
     if(e->nslots>NV2A_VSH_SLOTS_MAX)return 0;
-    for(unsigned i=0;i<vertex_program_count;i++){
+    static unsigned last;                           /* asked twice a draw, mostly for the one before */
+    for(unsigned k=0;k<=vertex_program_count;k++){unsigned i=k?k-1:last;if(i>=vertex_program_count)continue;
         GlVertexProgram *v=&vertex_programs[i];
-        if(v->fixed==e->fixed_function&&(v->fixed||(v->hash==e->hash&&v->nslots==e->nslots&&!memcmp(v->prog,e->prog,e->nslots*16))))return v->shader;
+        if(v->fixed==e->fixed_function&&(v->fixed||(v->hash==e->hash&&v->nslots==e->nslots&&!memcmp(v->prog,e->prog,e->nslots*16)))){last=i;return v->shader;}
     }
     if(vertex_program_count>=64||program_count>=512)return 0;
     GlVertexProgram *v=&vertex_programs[vertex_program_count++];
@@ -150,8 +151,10 @@ static GLuint gpu_vertex_shader(const Nv2aGpuVs *e)
     GLint ok;glGetShaderiv(vs,GL_COMPILE_STATUS,&ok);
     if(!ok){char log[8192];glGetShaderInfoLog(vs,sizeof(log),NULL,log);fprintf(stderr,"[GL-GPUVS] CPU fallback: %s\n",log);glDeleteShader(vs);return 0;}
     v->shader=vs;prewarm_note_vs(e);
+#ifndef HITZ_GLES      /* a phone takes a second to build the interpreter */
     /* Reserve a correct generic fragment fallback before specialization cache fills. */
     make_program(fragment_source,vs);
+#endif
     fprintf(stderr,"[GL-GPUVS] shader=%u fixed=%u slots=%u\n",vertex_program_count,e->fixed_function,e->nslots);
     return vs;
 }
@@ -180,6 +183,29 @@ static void es_ring_init(void)
     glActiveTexture(GL_TEXTURE0);
     fprintf(stderr,"[GL-VERTEX-RING] %u x %zu KB, %s\n",es_ring.chunks,chunk>>10,es_ring.mapped?"always mapped":"mapped per draw");
 }
+/* The next chunk, once the GPU is through with what it still holds from the last time round. */
+static void es_ring_next(void)
+{
+    es_ring.fence[es_ring.chunk]=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
+    if(!es_ring.fence[es_ring.chunk])glFinish();
+    es_ring.chunk=(es_ring.chunk+1)%es_ring.chunks;es_ring.used=0;
+    GLsync fence=es_ring.fence[es_ring.chunk];
+    if(fence){GLenum r;
+        do{r=glClientWaitSync(fence,GL_SYNC_FLUSH_COMMANDS_BIT,1000000);}while(r==GL_TIMEOUT_EXPIRED);
+        if(r==GL_WAIT_FAILED)glFinish();
+        glDeleteSync(fence);es_ring.fence[es_ring.chunk]=NULL;
+    }
+}
+/* Where the next draw's block may be written straight away (nv2a_gvs_exec.inc). Only written, never read back: this
+ * memory can be uncached for the processor. */
+static uint8_t *es_ring_room(size_t n)
+{
+    size_t bytes=(n+31)&~(size_t)15;
+    if(!es_ring.buffer)es_ring_init();
+    if(!es_ring.mapped||bytes>es_ring.chunk_bytes)return NULL;
+    if(es_ring.used+bytes>es_ring.chunk_bytes)es_ring_next();
+    return es_ring.mapped+es_ring.chunk*es_ring.chunk_bytes+es_ring.used;
+}
 static GLuint es_vertex_upload(const Nv2aGpuVs *e,GLintptr *offset)
 {
     size_t bytes=((size_t)e->block_bytes+31)&~(size_t)15;       /* and the row after: words() reads two */
@@ -193,20 +219,11 @@ static GLuint es_vertex_upload(const Nv2aGpuVs *e,GLintptr *offset)
         glTexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32UI,raw_buffer);glActiveTexture(GL_TEXTURE0);
         es_ring.bound=~0u;uniform1ui(U_RBASE,0);*offset=0;return raw_buffer;
     }
-    if(es_ring.used+bytes>es_ring.chunk_bytes){
-        es_ring.fence[es_ring.chunk]=glFenceSync(GL_SYNC_GPU_COMMANDS_COMPLETE,0);
-        if(!es_ring.fence[es_ring.chunk])glFinish();
-        es_ring.chunk=(es_ring.chunk+1)%es_ring.chunks;es_ring.used=0;
-        GLsync fence=es_ring.fence[es_ring.chunk];
-        if(fence){GLenum r;
-            do{r=glClientWaitSync(fence,GL_SYNC_FLUSH_COMMANDS_BIT,1000000);}while(r==GL_TIMEOUT_EXPIRED);
-            if(r==GL_WAIT_FAILED)glFinish();
-            glDeleteSync(fence);es_ring.fence[es_ring.chunk]=NULL;
-        }
-    }
+    if(es_ring.used+bytes>es_ring.chunk_bytes&&!(es_ring.mapped&&e->block==es_ring.mapped+es_ring.chunk*es_ring.chunk_bytes+es_ring.used))es_ring_next();
     size_t at=es_ring.chunk*es_ring.chunk_bytes+es_ring.used;
     glBindBuffer(GL_TEXTURE_BUFFER,es_ring.buffer);
-    if(es_ring.mapped)memcpy(es_ring.mapped+at,e->block,e->block_bytes);
+    if(es_ring.mapped&&e->block==es_ring.mapped+at);        /* written there already */
+    else if(es_ring.mapped)memcpy(es_ring.mapped+at,e->block,e->block_bytes);
     else {
         void *to=glMapBufferRange(GL_TEXTURE_BUFFER,(GLintptr)at,(GLsizeiptr)bytes,
                                   GL_MAP_WRITE_BIT|GL_MAP_UNSYNCHRONIZED_BIT|GL_MAP_INVALIDATE_RANGE_BIT);
@@ -255,7 +272,7 @@ static void gpu_vertex_draw(const Nv2aGpuVs *e,uint32_t count)
         /* The packed list already contains actual guest vertex indices.
          * Reuse it as an element buffer so the GPU can cache transformed vertices. */
         glBindBuffer(GL_ELEMENT_ARRAY_BUFFER,input_buffer);
-        glDrawElements(GL_TRIANGLES,count,GL_UNSIGNED_INT,(const void *)(uintptr_t)(offset+GVS_OFF_IDX));
+        glDrawElements(e->strip?GL_TRIANGLE_STRIP:GL_TRIANGLES,e->strip?e->strip:count,GL_UNSIGNED_INT,(const void *)(uintptr_t)(offset+GVS_OFF_IDX));
     }else glDrawArrays(GL_TRIANGLES,0,count);
     if(verify){glEndTransformFeedback();uint32_t n=count<4096?count:4096;
         glBindBuffer(GL_TRANSFORM_FEEDBACK_BUFFER,feedback_buffer);glGetBufferSubData(GL_TRANSFORM_FEEDBACK_BUFFER,0,(size_t)n*29*4,e->verify_out);

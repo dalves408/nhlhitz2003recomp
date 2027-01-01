@@ -43,6 +43,7 @@
 #include "nv2a_backend.h"
 #include "nv2a_pbx.h"        /* project: combiner state for batches that have it */
 #include "nv2a_surface_formats.h"
+#include "d3d/d3d8_swizzle.h"
 #include "extras.h"            /* widescreen and the F1 menu EXTRAS tab */
 #include "shader_cache_format.h"
 #ifdef XRDBG
@@ -2248,7 +2249,8 @@ static size_t tex_span(const Nv2aTexture *t)
 {
     size_t n;
     const uint64_t ram = 64ull * 1024 * 1024, base = 0x80000000ull;
-    if (t->pitch) n = (size_t)t->pitch * t->height;
+    /* swizzled and block-compressed textures have no pitch: the register keeps one from an earlier linear texture */
+    if (t->pitch && !d3d8_format_is_swizzled(t->color) && !d3d8_format_dxt_block_bytes(t->color)) n = (size_t)t->pitch * t->height;
     else if (t->color == 0x0C) n = (size_t)t->width * t->height / 2;
     else if (t->color == 0x0E || t->color == 0x0F) n = (size_t)t->width * t->height;
     else n = (size_t)t->width * t->height * 4;

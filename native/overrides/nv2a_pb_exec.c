@@ -2604,8 +2604,11 @@ static float *zbuf_current(int create)
 
 static void zbuf_clear(void)
 {
-    float *z = zbuf_current(1), v = zclear_value();
+    float *z, v = zclear_value();
     size_t k;
+    if (backend_draws())
+        return;                            /* the depth values are the back end's; nothing reads these */
+    z = zbuf_current(1);
     if (z)
         for (k = 0; k < (size_t)NV_ZBUF_W * NV_ZBUF_H; k++)
             z[k] = v;
@@ -4571,13 +4574,23 @@ static void flip_hold_report(void)
     h->held_ns = 0;
 }
 
+/* Counts what tells the title that earlier drawing is done: fence releases, the kick marker, interrupts, flips. D3D
+ * lets the title change a texture the GPU was given only after one of these, so a back end that has compared a texture
+ * once need not compare it again until the count moves (gl: RECOMP_GL_TEXTURE_EPOCH). */
+uint32_t nv2a_gpu_sync_count = 1;
+
 void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
 {
     static int inited;
+    if ((subch == 0 && (method == 0x1D70 || (method == NV097_NO_OPERATION && param) || method == NV097_FLIP_INCREMENT_WRITE ||
+         method == NV097_FLIP_STALL || method == 0x0110)) || (subch == 5 && method == 0x0310))
+        nv2a_gpu_sync_count++;
     if ((subch==0 && ((method==NV097_NO_OPERATION && param) || method==NV097_FLIP_INCREMENT_WRITE || method==NV097_FLIP_STALL)) ||
         (subch==5 && method==0x0310)) nv2a_gpu_flush_pending();
     if (subch == 0 && method == 0x1D6C) s_sem_offset = param;
-    if (subch == 0 && method == 0x1D70 && getenv("RECOMP_SEM_LOG")) {
+    static int sem_log = -1;
+    if (sem_log < 0) sem_log = getenv("RECOMP_SEM_LOG") != NULL;
+    if (sem_log && subch == 0 && method == 0x1D70) {
         static unsigned shown;
         if (shown++ < 2000000)
             fprintf(stderr, "[SEMAPHORE] base=%08X offset=%08X release=%08X flip=%u\n",

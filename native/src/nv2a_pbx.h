@@ -50,6 +50,7 @@ typedef struct {
     const uint8_t *block;                   /* valid inside draw() only */
     uint32_t block_bytes;
     uint32_t nidx;                          /* indices = vertices drawn */
+    uint32_t strip;                         /* not 0: the index array is one triangle strip of this many, not a list */
     float    aa_sx, aa_sy;
     uint32_t fog_mode;                      /* 0: fog off, else the NV097 fog mode word */
     float    fog_px, fog_py;
@@ -60,6 +61,10 @@ typedef struct {
 
 /* 1 if the back end can draw program e on the GPU right now (compiles its shader). */
 int nv2a_gpuvs_probe(const Nv2aGpuVs *e);
+/* A back end may offer these: room for the next draw's block in its own memory, so that it is written once (NULL: not
+ * now), and whether it takes a triangle strip as one. */
+extern uint8_t *(*nv2a_gpuvs_room)(size_t bytes);
+extern int nv2a_gpuvs_strips;
 
 /* nv2a_vsh_interp.c (project): the active program, and its HLSL body. */
 int nv2a_vsh_export(Nv2aGpuVs *e);

@@ -1478,6 +1478,21 @@ static void nv2a_ack_busy_bits(int flip_held)
     }
 }
 
+/* Only the kick's bit (nv2a_pb_scan.c). */
+void xbox_Nv2aAckKick(void)
+{
+    volatile uint32_t *r = g_nv2a_memory ? (volatile uint32_t *)((char *)g_nv2a_memory + NV2A_ACK_PFB_FLUSH) : NULL;
+    if (!r)
+        return;
+    InterlockedAnd((volatile LONG *)r, ~(LONG)0x10000);
+#if defined(__linux__)
+    {
+        extern void hitz_linux_gpu_wait_notify(volatile uint32_t *reg);
+        hitz_linux_gpu_wait_notify(r);
+    }
+#endif
+}
+
 void xbox_Nv2aAckBusyBits(void)
 {
     nv2a_ack_busy_bits(0);
@@ -1679,7 +1694,10 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
                             uint32_t base;
                             nv2a_pb_scan_segment(
                                 XBOX_CONTIG_BASE | (last_put & 0x0FFFFFFFu),
-                                XBOX_CONTIG_BASE | (((put_hi > last_put ? put_hi : last_put) + 0x4000u) & 0x0FFFFFFFu));
+                                /* To the ring's own JUMP, however far: the highest PUT seen says little when the
+                                 * title kicked several times during the last walk, and stopping there lost the
+                                 * commands before the jump and then started again at a wrong place. */
+                                XBOX_CONTIG_BASE | (last_put + 0x400000u < XBOX_CONTIG_SIZE ? last_put + 0x400000u : XBOX_CONTIG_SIZE));
                             base = g_pb_scan_wrap_target ? g_pb_scan_wrap_target : put_lo;
                             if (getenv("RECOMP_PB_WRAP_LOG")) fprintf(stderr, "[WRAP] last_put=%08X put=%08X put_lo=%08X put_hi=%08X jump_target=%08X base=%08X%c", last_put, put, put_lo, put_hi, g_pb_scan_wrap_target, base, 10);
                             if (put > base)
@@ -1776,7 +1794,7 @@ static DWORD WINAPI nv2a_ack_thread(LPVOID param)
         if(jojo_idle_wait_us<0){const char *v=getenv("RECOMP_PB_IDLE_WAIT_US");jojo_idle_wait_us=v?atoi(v):0;
             v=getenv("RECOMP_PB_IDLE_PASSES");jojo_idle_need=v&&atoi(v)>0?atoi(v):64;
             if(jojo_idle_wait_us>0)fprintf(stderr,"[PB] idle wait %d us after %d idle passes\n",jojo_idle_wait_us,jojo_idle_need);}
-        {static DWORD jl,ja;DWORD jn=GetTickCount();if(!jl)jl=jn;if(!ja||jn-ja>=10000){ja=jn;jojo_render_affinity();}if(getenv("RECOMP_PERF_LOG")&&jn-jl>=10000){fprintf(stderr,"[PB] passes %llu idle %llu sleeps %llu in %lu ms\n",jojo_passes,jojo_idle_passes,jojo_sleeps,(unsigned long)(jn-jl));jojo_passes=jojo_idle_passes=jojo_sleeps=0;jl=jn;}}
+        {static DWORD jl,ja;DWORD jn=GetTickCount();if(!jl)jl=jn;if(!ja||jn-ja>=10000){ja=jn;jojo_render_affinity();}static int jp=-1;if(jp<0)jp=getenv("RECOMP_PERF_LOG")!=NULL;if(jp&&jn-jl>=10000){fprintf(stderr,"[PB] passes %llu idle %llu sleeps %llu in %lu ms\n",jojo_passes,jojo_idle_passes,jojo_sleeps,(unsigned long)(jn-jl));jojo_passes=jojo_idle_passes=jojo_sleeps=0;jl=jn;}}
         jojo_passes++; if(jojo_idle){jojo_idle_run++;jojo_idle_passes++;} else jojo_idle_run=0;
         if(jojo_prof<0){const char *v=getenv("RECOMP_FRAME_PROFILE");jojo_prof=v&&*v;}
         if(jojo_prof){uint64_t jn2=jojo_now_ns();
