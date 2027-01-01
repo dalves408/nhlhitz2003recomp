@@ -255,7 +255,7 @@ def main():
     ap.add_argument('--source', type=Path, required=True)
     ap.add_argument('--project', type=Path, required=True)
     ap.add_argument('--output', type=Path, required=True)
-    ap.add_argument('--version', default='1.0.4-linux')
+    ap.add_argument('--version', default='1.0.5-linux')
     ap.add_argument('--sdl3-lib', type=Path, help='libSDL3.so.0 to ship beside the player (required when the player is built on SDL3)')
     ap.add_argument('--sevenzip', type=Path, default=Path('/usr/lib/7zip'), help='the folder with 7z and 7z.so')
     ap.add_argument('--appimagetool', type=Path)

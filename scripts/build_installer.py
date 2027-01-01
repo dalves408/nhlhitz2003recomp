@@ -28,7 +28,7 @@ ROOT = Path(__file__).resolve().parents[1]
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--version', default='1.0.4')
+    parser.add_argument('--version', default='1.0.5')
     parser.add_argument('--debug', action='store_true', help='package the integrated xrdbg player build')
     parser.add_argument('--test', action='store_true', help='label a non-debug release-candidate package as a test build')
     parser.add_argument('--sdk', action='store_true', help='also package a RecompLauncher release ZIP')
