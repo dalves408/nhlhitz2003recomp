@@ -2,7 +2,7 @@
 """NHL Hitz 20-03 - Settings (Linux port of native/config/config.c).
 Reads and writes the same settings.ini the Linux game uses:
 <install folder>/data/settings.ini (NHLHITZ2003_DATA; older versions used ~/.local/share/nhlhitz2003),
-sections [display] and [textures], and keymap.ini beside it ([keys], Windows virtual-key codes,
+sections [display], [textures] and [extras], and keymap.ini beside it ([keys], Windows virtual-key codes,
 the same file config.exe writes; overrides/keyboard.c reads it). play.sh leaves these to the game,
 which reads them at start-up."""
 import os, configparser, tkinter as tk
@@ -72,19 +72,31 @@ def key_name(vk):
 
 T_RES = ["1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440", "4x  2560x1920", "5x  3200x2400"]
 T_OFFON = ["Off", "On"]
-T_STRETCH = ["Off (4:3)", "On (fills window)"]
+T_PICTURE = ["4:3 (original)", "Widescreen 16:9", "Stretched to fit"]; T_SHARP = ["Off", "Low", "Medium", "High"]
 T_FPS = ["30", "60 (original)", "120", "144", "240", "Uncapped"]
 T_ANISO = ["Off", "2x", "4x", "8x", "16x"]
-V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_ANISO = [1, 2, 4, 8, 16]
+V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_ANISO = [1, 2, 4, 8, 16]; V_PICTURE = [0, 1, 2]; V_SHARP = [0, 1, 2, 3]
 # label, key, texts, values, default index, available on Linux
 VIDEO = [
     ("Render Scale", "resolution_scale", T_RES, V_RES, 0, True),
     ("Fullscreen", "fullscreen", T_OFFON, V_OFFON, 0, True),
-    ("Stretch image", "stretch", T_STRETCH, V_OFFON, 0, True),
+    ("Picture", "picture", T_PICTURE, V_PICTURE, 0, True),
     ("VSync", "vsync", T_OFFON, V_OFFON, 0, True),
     ("Frame Rate", "frame_rate", T_FPS, V_FPS, 1, True),
     ("SMAA Ultra", "smaa", T_OFFON, V_OFFON, 0, True),
+    ("Sharpening", "sharpen", T_SHARP, V_SHARP, 0, True),
     ("Anisotropic filter", "anisotropy", T_ANISO, V_ANISO, 0, True),
+]
+# label, key in [extras], choices (the value is the choice's place): native/src/extras_table.c
+GAMES = "Game's own"; STYLES = [GAMES, "Style 1", "Style 2", "Style 3", "Style 4"]
+EXTRAS = [
+    ("Skip intro movies", "skip_intros", T_OFFON), ("Ice reflections", "reflections", [GAMES, "Stronger", "Mirror"]),
+    ("Ice spray", "ice_spray", ["Normal", "More", "A lot"]), ("Players on the bench", "hide_bench", ["Shown", "Hidden"]),
+    ("Big heads", "big_heads", [GAMES, "Big", "Huge"]), ("Unlimited turbo", "turbo", T_OFFON),
+    ("Bulldozer puck", "bulldozer", T_OFFON), ("Fights", "fights", [GAMES, "None", "Up to 10 a game"]),
+    ("Puck size", "puck_size", [GAMES, "Large", "Extra large", "Giant"]), ("Puck trail", "puck_effect", STYLES),
+    ("Puck glow", "puck_glow", STYLES), ("Puck shadow", "puck_shadow", [GAMES, "Off", "On"]),
+    ("Crowd", "empty_stands", [GAMES, "Empty stands"]),
 ]
 TEX = [("enabled", "Use hi-res textures (Render Scale 2x or higher)", 0), ("rink", "Rink", 1), ("logos", "Logos", 1),
        ("jerseys", "Jerseys", 1), ("glow", "Glow", 1), ("other", "Other", 1)]
@@ -107,23 +119,30 @@ class App:
         vf = ttk.Frame(nb); nb.add(vf, text="Video")
         cf = ttk.Frame(nb); nb.add(cf, text="Controls")
         tf = ttk.Frame(nb); nb.add(tf, text="Textures")
+        xf = ttk.Frame(nb); nb.add(xf, text="Extras")
         self.nb, self.cf = nb, cf
         ttk.Label(vf, text="Video options. These are the same as the game's F1 menu; set them here before you start the game.",
                   wraplength=540).place(x=20, y=14)
         self.combos = []
         for i, (label, key, texts, values, d, ok) in enumerate(VIDEO):
-            y = 64 + i * 40
+            y = 60 + i * 38
             ttk.Label(vf, text=label).place(x=30, y=y + 4)
             c = ttk.Combobox(vf, values=texts if ok else ["Not available on Linux"], state="readonly" if ok else "disabled", width=34)
             c.place(x=220, y=y); self.combos.append(c)
-        ttk.Label(vf, text="Fullscreen starts the game in a borderless full-screen window. Stretch image fills the window "
-                  "instead of keeping the 4:3 shape. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
-                  wraplength=540).place(x=20, y=64 + len(VIDEO) * 40 + 6)
+        ttk.Label(vf, text="Fullscreen starts the game in a borderless full-screen window. Widescreen shows more "
+                  "of the rink to the left and right; the menus keep their 4:3 shape. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
+                  wraplength=540).place(x=20, y=60 + len(VIDEO) * 38 + 6)
         ttk.Label(tf, text="Hi-res texture pack. Each kind can be switched off on its own.", wraplength=540).place(x=20, y=14)
         self.tex = []; self.texcb = []
         for i, (key, label, d) in enumerate(TEX):
             v = tk.IntVar(); cb = ttk.Checkbutton(tf, text=label, variable=v)
             cb.place(x=30 if i == 0 else 50, y=60 + i * 34); self.tex.append(v); self.texcb.append(cb)
+        ttk.Label(xf, text="These are also in the game's F1 menu. The cheats are off in online games.",
+                  wraplength=540).place(x=20, y=14)
+        self.extras = []
+        for i, (label, key, texts) in enumerate(EXTRAS):
+            ttk.Label(xf, text=label).place(x=30, y=48 + i * 31)
+            c = ttk.Combobox(xf, values=texts, state="readonly", width=34); c.place(x=220, y=44 + i * 31); self.extras.append(c)
         self.combos[0].bind("<<ComboboxSelected>>", lambda e: self.scale_changed(), add="+")
         # Controls tab, as config.exe's: the list, then Change key / Change alternate / Clear.
         self.keys = [[k0, k1] for (i, l, k0, k1) in KEYMAP]; self.wait = None
@@ -213,7 +232,14 @@ class App:
             if key == "smaa" and not cp.has_option("display", "smaa"):   # an older file with MSAA on -> SMAA on
                 try: idx = 1 if cp.getint("display", "msaa") > 1 else 0
                 except Exception: idx = d
+            if key == "picture" and not cp.has_option("display", "picture"):   # an older file: Stretch image
+                try: idx = 2 if cp.getint("display", "stretch") else 0
+                except Exception: idx = d
             c.current(idx)
+        for c, (label, key, texts) in zip(self.extras, EXTRAS):
+            try: v = cp.getint("extras", key)
+            except Exception: v = 0
+            c.current(v if 0 <= v < len(texts) else 0)
         for v, (key, label, d) in zip(self.tex, TEX):
             try: v.set(1 if cp.getint("textures", key) else 0)
             except Exception: v.set(d)
@@ -251,7 +277,8 @@ class App:
         t = self.nb.index("current")
         self.status.config(text=["Video: these are also in the game's F1 menu, where changes apply at once.",
                                  "Controls: select an action, click Change key (or double-click it), then press the key you want.",
-                                 "Textures: hi-res textures need Render Scale 2x or higher (Video tab)."][t])
+                                 "Textures: hi-res textures need Render Scale 2x or higher (Video tab).",
+                                 "Extras: these are also in the game's F1 menu, on the EXTRAS page."][t])
 
     def begin_wait(self, slot):
         n = self.row()
@@ -292,6 +319,9 @@ class App:
             self.scale_changed(); what = "video settings"
         elif t == 1:
             self.keys = [[k0, k1] for (i, l, k0, k1) in KEYMAP]; self.refresh_all(); what = "keys"
+        elif t == 3:
+            for c in self.extras: c.current(0)
+            what = "extras"
         else:
             for v, (key, label, d) in zip(self.tex, TEX): v.set(d)
             self.scale_changed(); what = "texture settings"
@@ -300,11 +330,12 @@ class App:
     def save(self):
         p = ini_path(); os.makedirs(os.path.dirname(p), exist_ok=True)
         cp = configparser.ConfigParser(); cp.optionxform = str; cp.read(p)
-        for s in ("display", "textures"):
+        for s in ("display", "textures", "extras"):
             if not cp.has_section(s): cp.add_section(s)
         for c, (label, key, texts, values, d, ok) in zip(self.combos, VIDEO):
             if ok: cp.set("display", key, str(values[c.current()]))
         for v, (key, label, d) in zip(self.tex, TEX): cp.set("textures", key, str(v.get()))
+        for c, (label, key, texts) in zip(self.extras, EXTRAS): cp.set("extras", key, str(c.current()))
         tmp = p + ".tmp"
         with open(tmp, "w") as f: cp.write(f, space_around_delimiters=False)
         os.replace(tmp, p)

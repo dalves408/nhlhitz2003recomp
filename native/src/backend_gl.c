@@ -14,6 +14,7 @@
 #include <string.h>
 #include <time.h>
 #include "nv2a_pbx.h"
+#include "extras.h"
 #include "input/keyboard_sdl.h"
 #include "texture_content_hash.h"
 #include "gl_texture_pack.h"
@@ -33,9 +34,9 @@ typedef struct { float p[4],color[4],d1[4],tc[4][4],fog; } Vertex;
 static SDL_Window *window;
 static SDL_GLContext context;
 static GLuint program,vao,gpu_vao,vbo,white;
-static const char *const uniform_names[]={"surf","zscale","atest","afunc","aref","use_rc","hdr","hdr2","fogc","stg","uvs","tx0","tx1","tx2","tx3","gaa","gfogmode","gfpx","gfpy","gindexed"};
-typedef struct {GLuint id,vs;int generic;uint32_t key[36];GLint locations[20];
-    uint8_t uniform_valid[20];uint32_t uniform_words[20][64];} ShaderProgram;
+static const char *const uniform_names[]={"surf","zscale","atest","afunc","aref","use_rc","hdr","hdr2","fogc","stg","uvs","tx0","tx1","tx2","tx3","gaa","gfogmode","gfpx","gfpy","gindexed","wide","iceclear"};
+typedef struct {GLuint id,vs;int generic;uint32_t key[36];GLint locations[22];
+    uint8_t uniform_valid[22];uint32_t uniform_words[22][64];} ShaderProgram;
 static ShaderProgram programs[512],*active_program;
 static unsigned program_count;
 static unsigned programs_at_last_flip;
@@ -100,7 +101,7 @@ static void resolve(Target *r)
 }
 static void fatal(const char *what)
 { fprintf(stderr,"[GL-FATAL] %s: %s\n",what,SDL_GetError()); exit(1); }
-enum { U_SURF,U_ZSCALE,U_ATEST,U_AFUNC,U_AREF,U_USE_RC,U_HDR,U_HDR2,U_FOGC,U_STG,U_UVS,U_TX0,U_TX1,U_TX2,U_TX3,U_GAA,U_GFOGMODE,U_GFPX,U_GFPY,U_GINDEXED };
+enum { U_SURF,U_ZSCALE,U_ATEST,U_AFUNC,U_AREF,U_USE_RC,U_HDR,U_HDR2,U_FOGC,U_STG,U_UVS,U_TX0,U_TX1,U_TX2,U_TX3,U_GAA,U_GFOGMODE,U_GFPX,U_GFPY,U_GINDEXED,U_WIDE,U_CLEAR };
 static GLint uniform_change(unsigned i,const void *value,unsigned words)
 {
     GLint location=active_program->locations[i];if(location<0)return -1;
@@ -128,10 +129,10 @@ static const char *vs_source=
     "layout(location=2) in vec4 d1; layout(location=3) in vec4 tc0;\n"
     "layout(location=4) in vec4 tc1; layout(location=5) in vec4 tc2;\n"
     "layout(location=6) in vec4 tc3; layout(location=7) in float fog;\n"
-    "uniform vec2 surf; uniform float zscale;\n"
+    "uniform vec2 surf; uniform float zscale,wide;\n"
     "out vec4 v_color,v_d1; out vec4 v_tc[4]; out float v_fog;\n"
     "void main(){ float w=p.w>1e-12?1.0/p.w:1.0;\n"
-    "gl_Position=vec4((p.xy/surf*2.0-1.0)*w,(clamp(p.z*zscale,0.0,1.0)*2.0-1.0)*w,w);\n"
+    "gl_Position=vec4((p.xy/surf*2.0-1.0)*vec2(wide,1.0)*w,(clamp(p.z*zscale,0.0,1.0)*2.0-1.0)*w,w);\n"
     "v_color=color;v_d1=d1;v_tc[0]=tc0;v_tc[1]=tc1;v_tc[2]=tc2;v_tc[3]=tc3;v_fog=fog;}\n";
 
 static ShaderProgram *make_program(const char *source,GLuint vs)
@@ -143,7 +144,7 @@ static ShaderProgram *make_program(const char *source,GLuint vs)
     glLinkProgram(p->id);GLint ok;glGetProgramiv(p->id,GL_LINK_STATUS,&ok);
     if(!ok){char log[8192];glGetProgramInfoLog(p->id,sizeof(log),NULL,log);fprintf(stderr,"[GL-LINK] %s\n",log);exit(1);}
     glDeleteShader(fs);glUseProgram(p->id);program=p->id;
-    for(unsigned i=0;i<20;i++)p->locations[i]=glGetUniformLocation(p->id,uniform_names[i]);
+    for(unsigned i=0;i<22;i++)p->locations[i]=glGetUniformLocation(p->id,uniform_names[i]);
     for(int i=0;i<4;i++)glUniform1i(p->locations[11+i],i);
     return p;
 }
@@ -495,6 +496,7 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
     }
     select_program(x?x->rc:NULL,vs);glBindVertexArray(gpu?gpu_vao:vao);
     if(!gpu){glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,b->count*sizeof(Vertex),vertices,GL_STREAM_DRAW);}
+    uniform1f(U_CLEAR,nhl_ice_clear);uniform1f(U_WIDE,nhl_wide_squeeze&&r->w==640&&r->h==480?NHL_WIDE_X:1.f);
     uniform2f(U_SURF,r->w,r->h);uniform1f(U_ZSCALE,rs->depth_max>1?1.f/rs->depth_max:1.f);
     uniform1ui(U_ATEST,rs->alpha_test_enable);uniform1ui(U_AFUNC,rs->alpha_func>=0x200?rs->alpha_func-0x200:rs->alpha_func);uniform1f(U_AREF,rs->alpha_ref);
     uniform1ui(U_USE_RC,x&&x->rc?1:0);
@@ -561,9 +563,10 @@ static void flip(void)
     if(r)resolve(r);
     net_pic=r;
     GLuint shown=r?smaa_apply(r):0;   /* F1 "SMAA Ultra": the anti-aliased copy, else the image as drawn */
-    if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw=w,vh=w*3/4;if(vh>h){vh=h;vw=h*4/3;}if(s_stretch){vw=w;vh=h;}
+    if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw,vh;pic_fit(w,h,&vw,&vh);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+        if(!sharpen_show(shown==r->fbo?r->color:smaa_tex[2],r->w*scale,r->h*scale,(w-vw)/2,(h-vh)/2,vw,vh)){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);}
         const char *dump=getenv("RECOMP_GL_CAPTURE_PREFIX"),*every=getenv("RECOMP_GL_CAPTURE_EVERY");
         if(!dump)dump=getenv("RECOMP_FB_DUMP");if(!every)every=getenv("RECOMP_FB_WINDOW_DUMP_EVERY");
         if(dump&&every&&atoi(every)>0&&flips%(unsigned)atoi(every)==0){

@@ -43,6 +43,7 @@
 #include "nv2a_backend.h"
 #include "nv2a_pbx.h"        /* project: combiner state for batches that have it */
 #include "nv2a_surface_formats.h"
+#include "extras.h"            /* widescreen and the F1 menu EXTRAS tab */
 #include "shader_cache_format.h"
 #ifdef XRDBG
 #include "hitz_debug_banner.h"
@@ -233,13 +234,18 @@ static int s_set_active, s_set_sel, s_set_armed;
 extern volatile int nhl_input_block;           /* usb_gamepad.c override: the game sees neutral pads */
 static int s_pad_valid, s_unblock_wait;   /* controller 1 driving the overlay / waiting for its buttons to be released */
 static DWORD s_unblock_t;
-static RECT s_set_row[10];
+static RECT s_set_row[11];
 static int s_ztex_flush;          /* zeta_as_texture: drop its cached copies */
 static void rt_reset_all(void);
 static int s_msaa = 1;            /* developers only (RECOMP_D3D11_MSAA): 1 (off), 2, 4, 8 samples; */
 static int s_msaa_applied = 1;    /*   players get SMAA Ultra (smaa_d3d11.inc) from F1/config.exe */
 static int s_smaa;                /* F1 "SMAA Ultra" On/Off (settings.ini [display] smaa) */
-static int s_stretch;             /* F1 "Stretch image": fill the window instead of the 4:3 shape */
+static int s_stretch;             /* F1 "Picture" = Stretched: fill the window whatever its shape */
+static int s_sharpen;             /* F1 "Sharpening": 0 off, 1..3 */
+static int s_wsqueeze;            /* graphics thread: nhl_wide_squeeze and nhl_ice_clear of the draw being replayed */
+static float s_wclear;
+static int pic_w(int ch) { return nhl_wide_now ? (ch * 16 + 4) / 9 : (ch * 4 + 1) / 3; }   /* the picture's shape */
+static int pic_h(int cw) { return nhl_wide_now ? (cw * 9 + 8) / 16 : (cw * 3 + 2) / 4; }
 static int s_fpsi;                /* F1 "Frame Rate": index into SET_FPS_HZ */
 static int s_present_override = -1;
 static int s_hires = 1;           /* F1 "Hi-res textures" (settings.ini [textures] enabled) */
@@ -269,8 +275,8 @@ static int msaa_effective(void)
     return cache[want];
 }
 
-#define SET_ITEMS 10
-enum { IT_RES, IT_FS, IT_STRETCH, IT_VSYNC, IT_FPS, IT_AA, IT_ANISO, IT_HIRES, IT_CLOSE, IT_QUIT };
+#define SET_ITEMS 11
+enum { IT_RES, IT_FS, IT_STRETCH, IT_VSYNC, IT_FPS, IT_AA, IT_SHARP, IT_ANISO, IT_HIRES, IT_CLOSE, IT_QUIT };
 
 static int cfg_path(char *out, size_t n)
 {
@@ -329,7 +335,14 @@ static void settings_load(void)
     /* SMAA Ultra: smaa=0/1; an older settings file with MSAA on (msaa=2..8) starts with it on */
     s_smaa = cfg_get("smaa", cfg_get("msaa", 1) > 1) != 0;
     if (getenv("RECOMP_SMAA")) s_smaa = atoi(getenv("RECOMP_SMAA")) != 0;
-    s_stretch = cfg_get("stretch", 0) != 0;
+    {   /* picture: 0 4:3, 1 widescreen, 2 stretched; an older file has stretch=1 */
+        int pic = cfg_get("picture", cfg_get("stretch", 0) ? 2 : 0);
+        s_stretch = pic == 2;
+        nhl_ex_load(cfg_get_s);
+        if (!nhl_wide_on) nhl_wide_on = pic == 1;
+    }
+    s_sharpen = clampi(cfg_get("sharpen", 0), 0, 3);
+    if (getenv("RECOMP_SHARPEN")) s_sharpen = clampi(atoi(getenv("RECOMP_SHARPEN")), 0, 3);
     {   /* the game's frame rate is the rate of the display it is told it has; saved as that number of hertz */
         const char *present = getenv("RECOMP_PRESENT_HZ");
         int hz = present ? atoi(present) : cfg_get("frame_rate", DEFAULT_FRAME_RATE), i, best = 0, bd = 1 << 30;
@@ -363,13 +376,14 @@ static void settings_load(void)
 }
 
 static const char *const SET_LABEL[SET_ITEMS] = {
-    "Render Scale", "Fullscreen", "Stretch image", "VSync", "Frame Rate", "SMAA Ultra", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
+    "Render Scale", "Fullscreen", "Picture", "VSync", "Frame Rate", "SMAA Ultra", "Sharpening", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
 static const char *const SET_RES[5] = {
     "1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440",
     "4x  2560x1920", "5x  3200x2400" };
 static const char *const SET_OFFON[2] = { "Off", "On" };
 static const char *const SET_ANISO[5] = { "Off", "2x", "4x", "8x", "16x" };
-static const char *const SET_STRETCH[2] = { "Off (4:3)", "On (fills window)" };
+static const char *const SET_STRETCH[3] = { "4:3 (original)", "Widescreen 16:9", "Stretched to fit" };
+static const char *const SET_SHARP[4] = { "Off", "Low", "Medium", "High" };
 static const char *const SET_FPS[6] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
 
 /* Hi-res textures cannot be used without a pack, or at Render Scale 1x (native): that row is dark and skipped */
@@ -383,7 +397,9 @@ static int set_count(int i)
     switch (i) {
     case IT_RES: case IT_ANISO: return 5;
     case IT_FPS: return 6;
-    case IT_AA: case IT_FS: case IT_STRETCH: case IT_VSYNC: return 2;
+    case IT_STRETCH: return 3;
+    case IT_SHARP: return 4;
+    case IT_AA: case IT_FS: case IT_VSYNC: return 2;
     case IT_HIRES: return set_disabled(IT_HIRES) ? 0 : 2;
     }
     return 0;
@@ -394,7 +410,8 @@ static int set_get(int i)
     switch (i) {
     case IT_RES: return s_scale - 1;
     case IT_FS: return s_fs ? 1 : 0;
-    case IT_STRETCH: return s_stretch ? 1 : 0;
+    case IT_STRETCH: return s_stretch ? 2 : nhl_wide_on ? 1 : 0;
+    case IT_SHARP: return s_sharpen;
     case IT_VSYNC: return g.vsync ? 1 : 0;
     case IT_HIRES: return s_hires ? 1 : 0;
     case IT_FPS: return s_fpsi;
@@ -410,6 +427,7 @@ static const char *set_text(int i)
     switch (i) {
     case IT_RES: return SET_RES[v];
     case IT_STRETCH: return SET_STRETCH[v];
+    case IT_SHARP: return SET_SHARP[v];
     case IT_FPS: return SET_FPS[v];
     case IT_ANISO: return SET_ANISO[v];
     case IT_FS: case IT_VSYNC: case IT_AA: return SET_OFFON[v];
@@ -427,12 +445,12 @@ static void video_log_state(const char *event)
     GetLocalTime(&now);
     fprintf(stderr, "[VIDEO] %02u:%02u:%02u.%03u tick_ms=%llu frames=%llu event=%s "
             "scale=%dx applied_scale=%dx smaa=%d msaa=%dx effective_msaa=%dx applied_msaa=%dx "
-            "aniso=%dx fullscreen=%d stretch=%d vsync=%d cap_hz=%u present_override=%d "
+            "aniso=%dx fullscreen=%d stretch=%d wide=%d sharpen=%d vsync=%d cap_hz=%u present_override=%d "
             "hires_enabled=%d pack_installed=%d hires_active=%d categories=%d,%d,%d,%d,%d\n",
             now.wHour, now.wMinute, now.wSecond, now.wMilliseconds,
             (unsigned long long)GetTickCount64(), (unsigned long long)g.flips, event,
             s_scale, s_scale_applied, s_smaa, s_msaa, msaa_effective(), s_msaa_applied,
-            s_aniso, s_fs, s_stretch, g.vsync, SET_FPS_HZ[s_fpsi], s_present_override,
+            s_aniso, s_fs, s_stretch, nhl_wide_on, s_sharpen, g.vsync, SET_FPS_HZ[s_fpsi], s_present_override,
             s_hires, pack_installed(), s_hires && s_scale >= 2 && pack_installed(),
             s_cat_on[0], s_cat_on[1], s_cat_on[2], s_cat_on[3], s_cat_on[4]);
     fflush(stderr);
@@ -448,9 +466,10 @@ static void set_put(int i, int v)
         s_scale = v + 1; cfg_put("resolution_scale", s_scale); break;   /* applied by the next draw */
     case IT_FS: user_toggle_fullscreen(g.hwnd); break;
     case IT_STRETCH:
-        s_stretch = v; cfg_put("stretch", v);
-        if (!s_stretch && !s_fs) aspect_on_size();      /* back to the 4:3 window shape */
+        s_stretch = v == 2; nhl_wide_on = v == 1; cfg_put("picture", v);
+        if (!s_stretch && !s_fs) aspect_on_size();      /* the window takes the picture's shape */
         break;
+    case IT_SHARP: s_sharpen = v; cfg_put("sharpen", v); break;                /* applied by the next present */
     case IT_VSYNC: g.vsync = v; cfg_put("vsync", v); break;
     case IT_FPS: s_fpsi = v; s_present_override = -1; cfg_put("frame_rate", (int)SET_FPS_HZ[v]); xbox_set_vblank_hz(SET_FPS_HZ[v] ? SET_FPS_HZ[v] : 60); break;
     case IT_AA: s_smaa = v; cfg_put("smaa", v); break;                         /* applied by the next present */
@@ -639,8 +658,9 @@ static void od_hints(Od *o, float x0, float y0, float x1, float y1, const char *
 }
 #include "online_draw.inc"
 
-static int s_page;                         /* the F1 menu: 0 SETTINGS, 1 ONLINE */
-static int s_tab_focus;                    /* the cursor is on the two tabs */
+static int s_page;                         /* the F1 menu: PG_SETTINGS, PG_ONLINE, PG_EXTRAS */
+static int s_tab_focus;                    /* the cursor is on the tabs */
+static int s_ex_sel;                       /* the EXTRAS page's option */
 
 static void set_draw(void)
 {
@@ -664,7 +684,13 @@ static void set_draw(void)
     right = ov_brand(s.mdc, &f, dx + hz_px(&f, 18), dy + hz_px(&f, 12), hz_px(&f, 78));
     o.dc = s.mdc; o.f = &f; o.s = sc; o.ox = dx; o.oy = dy;
     (void)right;
-    od_tabs(&o, 354, s_page, s_page ? om_sel() < 0 : s_tab_focus);
+    od_tabs(&o, 354, s_page, s_page == PG_ONLINE ? om_sel() < 0 : s_tab_focus);
+    if (s_page == PG_EXTRAS) {
+        od_extras(&o, s_tab_focus ? -1 : s_ex_sel);
+        hz_fonts_free(&f);
+        ov_end(&s, &d);
+        return;
+    }
     if (s_page) {
         OmPage p;
         om_fill(&p);
@@ -694,7 +720,7 @@ static void set_draw(void)
         hz_button(s.mdc, &f, &s_set_row[IT_QUIT], s_set_armed ? "PRESS AGAIN TO QUIT" : "QUIT GAME", s_set_sel == IT_QUIT && !s_tab_focus, 0);
     }
     SetRect(&bar, x0, dy + dh - hz_px(&f, 46), x1, dy + dh - hz_px(&f, 22));
-    ov_hints(s.mdc, &f, &bar, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Tab, or LB / RB: Online.  F1 or Esc closes.");
+    ov_hints(s.mdc, &f, &bar, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Tab, or LB / RB: next page.  F1 or Esc closes.");
     hz_fonts_free(&f);
     ov_end(&s, &d);
 }
@@ -721,7 +747,7 @@ static void set_change(int i, int dir)
 static void set_page(int page)
 {
     s_page = page; s_tab_focus = 0; s_set_armed = 0;
-    if (page) om_open();
+    if (page == PG_ONLINE) om_open();
 }
 
 /* ---- the ONLINE page's keys: arrows, Enter, Backspace, Del, typing and Ctrl+V -------------------------- */
@@ -730,7 +756,7 @@ static void online_key(WPARAM w, int repeat)
 {
     int r = OM_STAY, ctrl = !s_from_pad && GetKeyState(VK_CONTROL) < 0;
     if (om_sel() < 0) {                                      /* on the tabs */
-        if (w == VK_LEFT || w == VK_RIGHT) { set_page(0); s_tab_focus = 1; set_draw(); }
+        if (w == VK_LEFT || w == VK_RIGHT) { set_page(od_next_page(s_page, w == VK_LEFT ? -1 : 1)); s_tab_focus = 1; set_draw(); }
         else if (w == VK_DOWN || w == VK_RETURN || w == VK_SPACE) { om_set_sel(0); set_draw(); }
         return;
     }
@@ -767,17 +793,30 @@ static void online_key(WPARAM w, int repeat)
     set_draw();
 }
 
+static int s_tab_back;                     /* LB: the tab before */
 static int set_key(WPARAM w, LPARAM l, int down)
 {
     int repeat = (l & (1L << 30)) != 0;
     if (!down) return 1;
     if (w == VK_ESCAPE || w == VK_F1) { if (!repeat) quit_close(); return 1; }
-    if (w == VK_TAB) { if (!repeat) { set_page(!s_page); set_draw(); } return 1; }
-    if (s_page) { online_key(w, repeat); return 1; }
+    if (w == VK_TAB) { if (!repeat) { set_page(od_next_page(s_page, s_tab_back || GetKeyState(VK_SHIFT) < 0 ? -1 : 1)); set_draw(); } return 1; }
+    if (s_page == PG_ONLINE) { online_key(w, repeat); return 1; }
     if (s_tab_focus) {                                       /* on the tabs */
-        if (w == VK_LEFT || w == VK_RIGHT) { set_page(1); om_set_sel(-1); }
-        else if (w == VK_DOWN || w == VK_RETURN || w == VK_SPACE) { s_tab_focus = 0; s_set_sel = 0; }
-        else if (w == VK_UP) { s_tab_focus = 0; s_set_sel = IT_QUIT; }
+        if (w == VK_LEFT || w == VK_RIGHT) {
+            set_page(od_next_page(s_page, w == VK_LEFT ? -1 : 1));
+            if (s_page == PG_ONLINE) om_set_sel(-1); else s_tab_focus = 1;
+        }
+        else if (w == VK_DOWN || w == VK_RETURN || w == VK_SPACE) { s_tab_focus = 0; s_set_sel = 0; s_ex_sel = 0; }
+        else if (w == VK_UP) { s_tab_focus = 0; s_set_sel = IT_QUIT; s_ex_sel = EX_COUNT - 1; }
+        set_draw();
+        return 1;
+    }
+    if (s_page == PG_EXTRAS) {
+        if (w == VK_UP) { if (s_ex_sel) s_ex_sel--; else s_tab_focus = 1; }
+        else if (w == VK_DOWN) s_ex_sel = (s_ex_sel + 1) % EX_COUNT;
+        else if (w == VK_LEFT || w == VK_RIGHT || ((w == VK_RETURN || w == VK_SPACE) && !repeat))
+            nhl_ex_step(s_ex_sel, w == VK_LEFT ? -1 : 1, cfg_put_s);
+        else return 1;
         set_draw();
         return 1;
     }
@@ -970,9 +1009,9 @@ static void pad_overlay_poll(void)
     if (press & 0x2000) quit_key(VK_ESCAPE, 0, 1);                /* B */
     else if (press & 0x0010) quit_key(VK_ESCAPE, 0, 1);           /* Start */
     if (s_q_active && s_set_active) {
-        if (press & 0x0300) quit_key(VK_TAB, 0, 1);               /* LB / RB: the other tab */
-        else if ((press & 0x4000) && s_page) quit_key(VK_BACK, 0, 1);   /* X: one character back */
-        else if ((press & 0x8000) && s_page) quit_key(VK_F2, 0, 1);     /* Y: the phone chat's code */
+        if (press & 0x0300) { s_tab_back = (press & 0x0100) != 0; quit_key(VK_TAB, 0, 1); s_tab_back = 0; }   /* LB / RB */
+        else if ((press & 0x4000) && s_page == PG_ONLINE) quit_key(VK_BACK, 0, 1);   /* X: one character back */
+        else if ((press & 0x8000) && s_page == PG_ONLINE) quit_key(VK_F2, 0, 1);     /* Y: the phone chat's code */
     }
     if (s_q_active) {
         WORD fire = 0;
@@ -1135,7 +1174,7 @@ static void quit_tick(void)
     om_poll();                                         /* the lobby: the host started the game */
     net_poll();                                        /* online: waiting for the other player, or they left */
     toast_tick();
-    if (s_q_active && s_set_active && s_page && om_tick()) set_draw();   /* the ONLINE page: status, chat, search */
+    if (s_q_active && s_set_active && s_page == PG_ONLINE && om_tick()) set_draw();   /* the ONLINE page: status, chat, search */
     if (!s_q_active || !g.hwnd) return;
     if (IsIconic(g.hwnd)) return;
     if (s_q_hwnd && !IsWindowVisible(s_q_hwnd)) {      /* hidden behind our back: show it again, on top, redrawn */
@@ -1517,13 +1556,13 @@ static RenderTarget *get_rt(const Nv2aSurface *s, uint32_t color_format)
 typedef struct {
     float    surf_w, surf_h, zscale, aref;     /* aref 0..255 */
     uint32_t atest, afunc, textured, pad0;
-    float    inv_w, inv_h, pad1, pad2;         /* 1/texture size: UVs arrive in texels */
+    float    inv_w, inv_h, wide_x, clear;       /* 1/texture size: UVs arrive in texels */
 } DrawConsts;
 
 static const char k_hlsl[] =
     "cbuffer C : register(b0) { float2 surf; float zscale; float aref;\n"
     "                           uint atest; uint afunc; uint textured; uint pad0;\n"
-    "                           float2 isz; float2 pad1; };\n"
+    "                           float2 isz; float wide; float pad1; };\n"
     "Texture2D tex0 : register(t0);\n"
     "SamplerState smp0 : register(s0);\n"
     "struct VI { float3 p : POSITION; float rhw : RHW; float4 c : COLOR;\n"
@@ -1532,7 +1571,7 @@ static const char k_hlsl[] =
     "VO vs_main(VI i) {\n"
     "  VO o;\n"
     "  float w = (i.rhw > 1e-12) ? 1.0 / i.rhw : 1.0;\n"
-    "  float cx = i.p.x / surf.x * 2.0 - 1.0;\n"
+    "  float cx = (i.p.x / surf.x * 2.0 - 1.0) * wide;\n"
     "  float cy = 1.0 - i.p.y / surf.y * 2.0;\n"
     "  float cz = saturate(i.p.z * zscale);\n"
     "  o.pos = float4(cx * w, cy * w, cz * w, w);\n"
@@ -3657,6 +3696,8 @@ static void be_draw_impl(const Nv2aSurface *s, const Nv2aBatch *b)
     memset(&dc, 0, sizeof dc);
     dc.textured = (srv && smp) ? 1 : 0;
     dc.inv_w = isz_w; dc.inv_h = isz_h;
+    dc.wide_x = (s_async ? s_wsqueeze : nhl_wide_squeeze) && r->w == 640 && r->h == 480 ? NHL_WIDE_X : 1.0f;   /* extras.h */
+    dc.clear = s_async ? s_wclear : nhl_ice_clear;
     dc.surf_w = (float)r->w; dc.surf_h = (float)r->h; dc.zscale = zscale;
     dc.aref = (float)(rs->alpha_ref & 0xFF);
     dc.atest = rs->alpha_test_enable ? 1 : 0;
@@ -4278,8 +4319,11 @@ static void aspect_frame(HWND h, int *fw, int *fh, RECT *ins)
 
 #define ASP_MIN_W 320   /* smallest client: 320x240 */
 
-static int asp_h_of(int cw) { return (cw * 3 + 2) / 4; }
-static int asp_w_of(int ch) { return (ch * 4 + 1) / 3; }
+/* The window's shape: 16:9 with the widescreen picture (the menus then have bars at the sides), else 4:3. */
+static int asp_n(void) { return nhl_wide_on ? 16 : 4; }
+static int asp_d(void) { return nhl_wide_on ? 9 : 3; }
+static int asp_h_of(int cw) { return (cw * asp_d() + asp_n() / 2) / asp_n(); }
+static int asp_w_of(int ch) { return (ch * asp_n() + asp_d() / 2) / asp_d(); }
 
 /* Keep a 4:3 client no bigger than Windows lets a window be (SM_C?MAXTRACK), so the clamp
  * Windows applies afterwards never cuts one side off. */
@@ -4308,7 +4352,7 @@ static void aspect_sizing(HWND h, int edge, RECT *rc)
     case WMSZ_TOP: case WMSZ_BOTTOM:
         cw = asp_w_of(ch); break;
     default:                                        /* corners */
-        if (cw * 3 >= ch * 4) ch = asp_h_of(cw); else cw = asp_w_of(ch);
+        if (cw * asp_d() >= ch * asp_n()) ch = asp_h_of(cw); else cw = asp_w_of(ch);
         break;
     }
     asp_cap(fw, fh, &cw, &ch);                      /* within the max track size */
@@ -4360,8 +4404,8 @@ static void aspect_poschanging(HWND h, WINDOWPOS *p)
     cw = p->cx - fw;
     ch = p->cy - fh;
     if (cw <= 0 || ch <= 0) return;
-    if (abs(cw * 3 - ch * 4) <= 4) return;          /* already 4:3 (to rounding) */
-    if (cw * 3 > ch * 4) cw = asp_w_of(ch); else ch = asp_h_of(cw);
+    if (abs(cw * asp_d() - ch * asp_n()) <= asp_n()) return;   /* already that shape (to rounding) */
+    if (cw * asp_d() > ch * asp_n()) cw = asp_w_of(ch); else ch = asp_h_of(cw);
     asp_cap(fw, fh, &cw, &ch);
     p->cx = cw + fw;
     p->cy = ch + fh;
@@ -4382,7 +4426,7 @@ static RenderTarget *s_asp_last;     /* the last presented game image (valid bet
 static const char k_hlsl_aspect[] =
 "Texture2D t0 : register(t0);\n"
 "SamplerState s0 : register(s0);\n"
-"cbuffer C : register(b0) { float4 src; };\n"
+"cbuffer C : register(b0) { float4 src; float4 opt; };\n"
 "struct V { float4 p : SV_Position; float2 uv : TEXCOORD0; };\n"
 "V vs_a(uint id : SV_VertexID) { V o; float2 p = float2((id << 1) & 2, id & 2);\n"
 "  o.uv = p; o.p = float4(p * float2(2, -2) + float2(-1, 1), 0, 1); return o; }\n"
@@ -4393,7 +4437,17 @@ static const char k_hlsl_aspect[] =
 "  for (int y = 0; y < ny; y++) for (int x = 0; x < nx; x++) {\n"
 "    float2 o = ((float2(x, y) + 0.5) / float2(nx, ny) - 0.5) * r;\n"
 "    sum += t0.Sample(s0, (c + o) / src.xy).rgb; }\n"
-"  return float4(sum / (nx * ny), 1.0); }\n";
+"  sum /= nx * ny;\n"
+/* Sharpening: move away from the average of the four neighbours, less where the neighbourhood already has
+ * strong contrast, and never past the darkest and brightest of them (no halos). */
+"  if (opt.x > 0) {\n"
+"    float2 d = r / src.xy; float2 u = i.uv;\n"
+"    float3 n = t0.Sample(s0, u - float2(0, d.y)).rgb, s = t0.Sample(s0, u + float2(0, d.y)).rgb;\n"
+"    float3 w = t0.Sample(s0, u - float2(d.x, 0)).rgb, e = t0.Sample(s0, u + float2(d.x, 0)).rgb;\n"
+"    float3 lo = min(sum, min(min(n, s), min(w, e))), hi = max(sum, max(max(n, s), max(w, e)));\n"
+"    sum = clamp(sum + (sum - (n + s + w + e) * 0.25) * opt.x * (1.0 - (hi - lo)), lo, hi);\n"
+"  }\n"
+"  return float4(sum, 1.0); }\n";
 static ID3D11Buffer *s_asp_cb;
 
 static int aspect_init(void)
@@ -4416,7 +4470,7 @@ static int aspect_init(void)
         SUCCEEDED(ID3D11Device_CreateSamplerState(g.dev, &d, &s_asp_smp))) {
         D3D11_BUFFER_DESC bd;
         memset(&bd, 0, sizeof bd);
-        bd.ByteWidth = 16; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+        bd.ByteWidth = 32; bd.Usage = D3D11_USAGE_DYNAMIC; bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
         bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
         if (SUCCEEDED(ID3D11Device_CreateBuffer(g.dev, &bd, NULL, &s_asp_cb)))
             s_asp_fail = 0;
@@ -4497,8 +4551,8 @@ static int present_aspect(RenderTarget *r)
 #endif
     }
     if (!src) src = r->srv;                               /* SMAA off (or it failed): the image as drawn */
-    vh = ch; vw = (ch * 4u + 1u) / 3u;                    /* largest 4:3 rectangle that fits */
-    if (vw > cw) { vw = cw; vh = (cw * 3u + 2u) / 4u; }
+    vh = ch; vw = (uint32_t)pic_w((int)ch);               /* largest 4:3 (or 16:9) rectangle that fits */
+    if (vw > cw) { vw = cw; vh = (uint32_t)pic_h((int)cw); }
     if (s_stretch) { vw = cw; vh = ch; }                  /* F1 "Stretch image": fill the window */
     bind_targets(g.ctx, 1, &s_asp_rtv, NULL);
     batch_clear_color(g.ctx, s_asp_rtv, black);
@@ -4516,7 +4570,8 @@ static int present_aspect(RenderTarget *r)
     {   /* source size and how many source pixels one output pixel covers */
         D3D11_MAPPED_SUBRESOURCE mp;
         if (SUCCEEDED(batch_map(g.ctx, (ID3D11Resource *)s_asp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) {
-            float c[4];
+            float c[8] = { 0 };
+            c[4] = s_sharpen * 0.8f;
             c[0] = (float)(r->w * (uint32_t)s_scale); c[1] = (float)(r->h * (uint32_t)s_scale);
             c[2] = c[0] / (float)vw; c[3] = c[1] / (float)vh;
             memcpy(mp.pData, c, sizeof c);
@@ -4705,7 +4760,7 @@ static void be_flip(void)
         }
     }
 #endif
-    if (best && (aspect_on() || s_scale > 1 || s_stretch || msaa_effective() > 1 || s_smaa) && !s_asp_fail) {
+    if (best && (aspect_on() || s_scale > 1 || s_stretch || s_sharpen || nhl_wide_on || msaa_effective() > 1 || s_smaa) && !s_asp_fail) {
         s_asp_busy = 1;
         if (g.dump_prefix && g.dump_every && (g.flips % g.dump_every) == 0)
             dump_tex(best->tex, NULL, 0);                 /* the game image, as without the switch */
@@ -4905,7 +4960,8 @@ typedef struct { QHdr h; Nv2aSurface s; Nv2aRenderState rs; uint32_t flags, argb
 typedef struct { QHdr h; uint32_t a, b, c, d; } QBlit;
 typedef struct {
     QHdr h; Nv2aSurface s; Nv2aRenderState rs; Nv2aTexture tex; Nv2aBatchExt x; Nv2aCombiner rc; Nv2aGpuVs gv;
-    uint32_t count, has_tex, has_x, has_rc, has_gv, nverts, next, block_bytes, format;
+    uint32_t count, has_tex, has_x, has_rc, has_gv, nverts, next, block_bytes, format, wide;
+    float clear;
 } QDraw;
 
 static uint8_t *q_buf;
@@ -4985,6 +5041,8 @@ static void ab_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     r->h.type = Q_DRAW; r->h.size = (uint32_t)total;
     r->s = *s; r->rs = *b->state; r->count = b->count;
     r->format = nv2a_pbx_surface_color_format();
+    r->wide = (uint32_t)nhl_wide_squeeze;
+    r->clear = nhl_ice_clear;
     r->has_tex = b->texture != NULL;
     if (r->has_tex) r->tex = *b->texture;
     r->has_x = x != NULL; r->has_rc = 0; r->has_gv = gpu; r->nverts = (uint32_t)(vb != 0); r->next = (uint32_t)(eb != 0);
@@ -5031,6 +5089,8 @@ static void q_replay_draw(QDraw *r)
     Nv2aBatch b;
     uint8_t *p = (uint8_t *)r + q_al(sizeof *r);
     s_wformat = r->format;
+    s_wsqueeze = (int)r->wide;
+    s_wclear = r->clear;
 
     memset(&b, 0, sizeof b);
     b.count = r->count; b.state = &r->rs; b.texture = r->has_tex ? &r->tex : NULL;

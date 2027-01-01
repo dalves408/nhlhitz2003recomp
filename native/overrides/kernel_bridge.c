@@ -4421,7 +4421,7 @@ static NTSTATUS bridge_create_file_open(
         bridge_write_iostatus(iostatus_va, ios.Status, (uint32_t)ios.Information);
         if (handle_va && nhl_skip_intro_movie(name.Buffer, name.Length)) {   /* online game: skipped (nhl_skip_intros.h) */
             nhl_intro_note(BRIDGE_MEM32(handle_va));
-            fprintf(stderr, "  [FILE] %s -> intro movie, skipped with a button press (online game)\n", name.Buffer);
+            fprintf(stderr, "  [FILE] %s -> intro movie, skipped with a button press\n", name.Buffer);
         }
     } else {
         bridge_write_iostatus(iostatus_va, st, 0);

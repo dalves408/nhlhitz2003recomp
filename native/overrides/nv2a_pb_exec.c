@@ -2217,6 +2217,7 @@ const Nv2aBatchExt *nv2a_pbx_current(void)
 }
 
 /* Fill the combiner view of the batch about to be handed to the back end. */
+static int transform_vertex(uint32_t index, Nv2aVshOutput *out);
 static int pbx_prepare(void)
 {
     int st;
@@ -2316,6 +2317,54 @@ static void rc_sig_log(int textured, const Nv2aRenderState *rs)
 
 /* `textured`: the batch carried texture coordinates, so the bound texture is
  * part of it. */
+/* Widescreen (src/extras.h): is the batch squeezed? Not when it is a flat picture as wide as the screen; those are
+ * small batches, so only they are measured. `v` is the batch's CPU vertices, or NULL (the GPU transforms it). */
+#include "../src/extras.h"
+static int wide_squeeze(const Nv2aVertex *v, uint32_t n)
+{
+    float lo = 1e9f, hi = -1e9f, w0 = 0;
+    uint32_t i;
+    if (!nhl_wide_now || s_gpu.clip_w != 640u * (s_gpu.aa_sx > 1 ? 2u : 1u)) return 0;
+    if (!v) n = s_gpu.idx_count;
+    if (n > 96) return 1;
+    for (i = 0; i < n; i++) {
+        float x, w;
+        if (v) { x = v[i].x; w = v[i].rhw; }
+        else {
+            Nv2aVshOutput o;
+            if (!transform_vertex(s_gpu.idx[i], &o)) return 1;
+            x = o.pos[0]; w = o.pos[3];
+        }
+        if (!i) w0 = w;
+        else if (fabsf(w - w0) > 1e-4f * fabsf(w0)) return 1;      /* has depth: part of the 3D picture */
+        if (x < lo) lo = x;
+        if (x > hi) hi = x;
+    }
+    return !(lo <= 4.0f && hi >= (float)s_gpu.clip_w - 4.0f);
+}
+
+/* Ice reflections (src/extras.h): the game draws the ice, then the rink and the players mirrored, then the same ice
+ * meshes again half transparent over them. The first pass is the frame's first draws, with no depth test; the second
+ * is known by its textures and sizes. How much clearer to make the batch: 0 for anything else. */
+static float ice_clear(const Nv2aRenderState *rs, uint32_t n)
+{
+    static struct { uint32_t flip, tex, n; } pass1[24];
+    static uint32_t flip = ~0u, count, open;
+    uint32_t tex = s_gpu.texs[0].offset, i;
+    int v = nhl_ex_on(EX_REFLECTIONS);
+    if (!v) return 0;
+    if (flip != s_gpu.flips) { flip = s_gpu.flips; count = 0; open = 1; }
+    if (!rs->blend_enable) {
+        if (rs->depth_test_enable) open = 0;
+        else if (open && count < 24) { pass1[count].tex = tex; pass1[count++].n = n; }
+        return 0;
+    }
+    if (open || rs->blend_src != 0x302 || rs->blend_dst != 0x303 || !rs->depth_test_enable) return 0;
+    for (i = 0; i < count; i++)
+        if (pass1[i].tex == tex && pass1[i].n == n) return v == 1 ? 0.35f : 0.6f;
+    return 0;
+}
+
 static void backend_flush(int textured)
 {
     Nv2aSurface surf;
@@ -2345,6 +2394,8 @@ static void backend_flush(int textured)
         batch.texture = &tex;
     }
     s_pbx_cur = pbx_prepare() ? &s_pbx : NULL;
+    nhl_wide_squeeze = wide_squeeze(s_bverts, s_bcount);
+    nhl_ice_clear = ice_clear(&rs, s_bcount);
     s_backend->draw(&surf, &batch);
     s_pbx_cur = NULL;
     s_gpu.tris_drawn += s_bcount / 3;
@@ -2383,6 +2434,8 @@ static void backend_flush_gvs(uint32_t nidx)
         batch.texture = &tex;
     }
     s_pbx_cur = pbx_prepare() ? &s_pbx : NULL;
+    nhl_wide_squeeze = wide_squeeze(NULL, 0);
+    nhl_ice_clear = ice_clear(&rs, nidx);
     if (s_pbx_cur)
         s_backend->draw(&surf, &batch);
     s_pbx_cur = NULL;
@@ -4716,6 +4769,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
             fprintf(stderr, "[FTRACE] clear %X surf %08X %ux%u colour %08X%c",
                     param, s_gpu.color_offset, s_gpu.clip_w, s_gpu.clip_h,
                     s_gpu.clear_color, 10);
+        if (!nhl_wide_now) nhl_wide_frame();      /* the first picture of the rink, after the loading screen */
         clear_surface(param);
         if (param & 0x01)                         /* Z */
             zbuf_clear();
@@ -4889,6 +4943,7 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
         s_gpu.drawn_stale = 1;
         if (s_backend && s_backend->flip)
             s_backend->flip();
+        nhl_wide_frame();
 
         if (verbose) {
             static unsigned n;

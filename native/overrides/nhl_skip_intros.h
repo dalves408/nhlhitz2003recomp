@@ -3,7 +3,8 @@
  * see Start + A (lockstep.c sub_002B2631).
  * The file has to open and play as usual: a missing or cut-short movie leaves the game waiting forever.
  *
- * On in an online game (NHL_NETPLAY=host:... / join:...). NHL_SKIP_INTROS=1 turns it on in any game, =0 off.
+ * On in an online game (NHL_NETPLAY=host:... / join:...). The player's own switch is
+ * "Skip intro movies" (F1 menu, EXTRAS). NHL_SKIP_INTROS=1 turns it on in any game, =0 off.
  * Included by kernel_bridge.c: open notes the handle, NtClose forgets it. */
 #ifndef NHL_SKIP_INTROS_H
 #define NHL_SKIP_INTROS_H
@@ -14,6 +15,7 @@
 #include <string.h>
 #include <ctype.h>
 
+extern volatile int nhl_ex[];            /* src/extras.h; [0] is EX_SKIP_INTROS */
 static int nhl_skip_intros_on(void)
 {
     static int on = -1;
@@ -21,8 +23,9 @@ static int nhl_skip_intros_on(void)
         const char *v = getenv("NHL_SKIP_INTROS"), *n = getenv("NHL_NETPLAY");
         if (v && *v) on = v[0] != '0';
         else on = n && (strncmp(n, "host:", 5) == 0 || strncmp(n, "join:", 5) == 0);
+        if (v && v[0] == '0') on = 2;
     }
-    return on;
+    return on == 2 ? 0 : on || nhl_ex[0];
 }
 
 /* 1 when `path` (the guest's own, e.g. "D:\movies\Midway.avi", any case) is an intro movie to skip now. */

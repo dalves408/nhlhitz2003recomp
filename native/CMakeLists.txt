@@ -208,6 +208,8 @@ set(GAME_SOURCES
     src/phone_chat.c               # its chat on a phone (a small web page, QR code)
     src/firewall.c                 # opening Windows Firewall for them (also in config.exe)
     src/hitz_nis.c
+    src/extras_table.c
+    src/extras.c                   # widescreen, skipped intros, the F1 menu's EXTRAS tab
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
     # src/custom_renderer.c
@@ -231,13 +233,14 @@ endif()
 #   src/recomp/recomp_dispatch.h     - binary search dispatch table
 #   src/recomp/recomp_types.h        - register model, ICALL macros, MEM helpers
 
+include(cmake/nhl_hooks.cmake)
+nhl_wrap_generated_functions(RECOMP_GEN_SOURCES)
 add_executable(${PROJECT_NAME} WIN32
     ${GAME_SOURCES}
     ${RECOMP_GEN_SOURCES}
 )
 include(cmake/core_math.cmake)
 hitz_use_exact_math(${PROJECT_NAME} src/recomp_manual.c src/hitz_nis.c ${RECOMP_GEN_SOURCES})
-include(cmake/nhl_hooks.cmake)
 nhl_hook_generated_functions("${RECOMP_GEN_SOURCES}")
 
 if(WIN32)
@@ -258,7 +261,7 @@ if(WIN32)
     target_link_libraries(nhl_import PRIVATE bcrypt shell32)
     add_executable(nhl_texture_download installer/texture_download.c)
     target_link_libraries(nhl_texture_download PRIVATE winhttp bcrypt shell32)
-    add_executable(nhl_config WIN32 config/config.c ui/hitz_ui.c src/firewall.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
+    add_executable(nhl_config WIN32 config/config.c src/extras_table.c ui/hitz_ui.c src/firewall.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
     target_include_directories(nhl_config PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(nhl_config PRIVATE user32 gdi32 shell32 msimg32 ole32 oleaut32 windowscodecs)
     set_target_properties(nhl_config PROPERTIES OUTPUT_NAME config)

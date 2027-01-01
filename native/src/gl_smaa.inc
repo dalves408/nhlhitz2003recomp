@@ -118,6 +118,7 @@ static void smaa_pass(int i,int target,const GLuint *tex,int ntex)
     glDrawArrays(GL_TRIANGLES,0,3);
 }
 
+static GLuint smaa_lin;   /* gl_overlay.inc: a bilinear sampler when SMAA never ran */
 /* The framebuffer that holds r's image anti-aliased, or r's own when SMAA is off or failed. */
 static GLuint smaa_apply(Target *r)
 {

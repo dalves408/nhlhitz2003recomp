@@ -1,9 +1,10 @@
 /* config.exe -- the player's settings program, installed next to the game.
  *
  * Drawn in the look of NHL Hitz 20-03's own menus and manual (ui/hitz_ui.c, shared with the game's
- * Esc and F1 overlays). Four pages:
+ * Esc and F1 overlays). Five pages:
  * Video: the same options as the game's F1 menu, so they can be set before the game runs. They are
  * saved in <install folder>\data\settings.ini, [display], and read when the game starts.
+ * Extras: skipped intros, picture extras and cheats, as on the F1 menu's EXTRAS tab; settings.ini, [extras].
  * Controls: a keyboard remapper. Each Xbox control has a key and an alternate key, saved in
  * <install folder>\data\keymap.ini (see overrides/nhl_keymap.h).
  * Textures: switches for the hi-res texture pack (greyed out when the pack is not installed), saved in
@@ -26,6 +27,7 @@
 #include "../overrides/nhl_keymap.h"
 #include "../ui/hitz_ui.h"
 #include "../src/firewall.h"
+#include "../src/extras.h"
 
 /* ---- keyboard actions (shared with the game through nhl_keymap.h) ---------------------------- */
 static const char *const IDS[NHL_KEYMAP_COUNT] = {
@@ -58,25 +60,28 @@ static const char *const T_RES[] = { "1x  640x480 (Native)", "2x  1280x960", "3x
 static const int V_RES[] = { 1, 2, 3, 4, 5 };
 static const char *const T_OFFON[] = { "Off", "On" };
 static const int V_OFFON[] = { 0, 1 };
-static const char *const T_STRETCH[] = { "Off (4:3)", "On (fills window)" };
+static const char *const T_PICTURE[] = { "4:3 (original)", "Widescreen 16:9", "Stretched to fit" };
+static const char *const T_SHARP[] = { "Off", "Low", "Medium", "High" };
+static const int V_COUNT[] = { 0, 1, 2, 3, 4 };
 static const char *const T_FPS[] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
 static const int V_FPS[] = { 30, 60, 120, 144, 240, 0 };
 static const char *const T_ANISO[] = { "Off", "2x", "4x", "8x", "16x" };
 static const int V_ANISO[] = { 1, 2, 4, 8, 16 };
 
-#define NVIDEO 7
+#define NVIDEO 8
 static const VideoOpt VIDEO[NVIDEO] = {
     { "Render Scale",       "resolution_scale", 5, T_RES,     V_RES,    0 },
     { "Fullscreen",         "fullscreen",       2, T_OFFON,   V_OFFON,  1 },
-    { "Stretch image",      "stretch",          2, T_STRETCH, V_OFFON,  0 },
+    { "Picture",            "picture",          3, T_PICTURE, V_COUNT,  0 },
     { "VSync",              "vsync",            2, T_OFFON,   V_OFFON,  1 },
     { "Frame Rate",         "frame_rate",       6, T_FPS,     V_FPS,    1 },
     { "SMAA Ultra",         "smaa",             2, T_OFFON,   V_OFFON,  0 },
+    { "Sharpening",         "sharpen",          4, T_SHARP,   V_COUNT,  0 },
     { "Anisotropic filter", "anisotropy",       5, T_ANISO,   V_ANISO,  0 },
 };
 
-enum { PAGE_VIDEO, PAGE_CONTROLS, PAGE_TEXTURES, PAGE_ONLINE, PAGE_COUNT };
-static const char *const TABS[PAGE_COUNT] = { "VIDEO", "CONTROLS", "TEXTURES", "ONLINE" };
+enum { PAGE_VIDEO, PAGE_EXTRAS, PAGE_CONTROLS, PAGE_TEXTURES, PAGE_ONLINE, PAGE_COUNT };
+static const char *const TABS[PAGE_COUNT] = { "VIDEO", "EXTRAS", "CONTROLS", "TEXTURES", "ONLINE" };
 enum { B_RESET, B_SAVE, B_CLOSE, B_COUNT };
 static const char *const B_TXT[B_COUNT] = { "RESET DEFAULTS", "SAVE", "CLOSE" };
 
@@ -94,6 +99,7 @@ static int s_tex_installed;
 
 static int s_key[NHL_KEYMAP_COUNT][2];
 static int s_vsel[NVIDEO];                    /* chosen index of each video option */
+static int s_ex[EX_COUNT];                    /* the EXTRAS page */
 static int s_dirty;
 
 static void key_name(int vk, char *out, size_t n)
@@ -188,6 +194,8 @@ static void load_video(void)
         int pick = VIDEO[i].def;
         if (v == -1000 && !strcmp(VIDEO[i].key, "smaa"))   /* an older file with MSAA on: SMAA on */
             v = (int)GetPrivateProfileIntA("display", "msaa", 1, path) > 1;
+        if (v == -1000 && !strcmp(VIDEO[i].key, "picture"))   /* an older file: Stretch image */
+            v = GetPrivateProfileIntA("display", "stretch", 0, path) ? 2 : 0;
         if (v != -1000) {                              /* the choice with the nearest stored number */
             int best = 1 << 30;
             for (j = 0; j < VIDEO[i].count; j++) {
@@ -196,6 +204,10 @@ static void load_video(void)
             }
         }
         s_vsel[i] = pick;
+    }
+    for (i = 0; i < EX_COUNT; i++) {
+        int v = (int)GetPrivateProfileIntA("extras", nhl_ex_option[i].key, 0, path);
+        s_ex[i] = v < 0 || v >= nhl_ex_option[i].count ? 0 : v;
     }
 }
 
@@ -245,6 +257,10 @@ static int save_video(void)
         snprintf(val, sizeof val, "%d", VIDEO[i].value[s_vsel[i]]);
         ok &= WritePrivateProfileStringA("display", VIDEO[i].key, val, path);
     }
+    for (i = 0; i < EX_COUNT; i++) {
+        snprintf(val, sizeof val, "%d", s_ex[i]);
+        ok &= WritePrivateProfileStringA("extras", nhl_ex_option[i].key, val, path);
+    }
     return ok;
 }
 
@@ -276,6 +292,7 @@ static int tex_usable(void) { return s_tex_installed && s_vsel[0] != 0; }   /* t
 static int page_rows(void)
 {
     if (s_page == PAGE_VIDEO) return NVIDEO;
+    if (s_page == PAGE_EXTRAS) return EX_COUNT;
     if (s_page == PAGE_CONTROLS) return NHL_KEYMAP_COUNT;
     return s_page == PAGE_ONLINE ? 1 : 1 + NTEXCAT;
 }
@@ -294,6 +311,8 @@ static void page_status(void)
 {
     if (s_page == PAGE_VIDEO)
         set_status("These are also in the game's F1 menu. Changes apply the next time the game starts.");
+    else if (s_page == PAGE_EXTRAS)
+        set_status("These are also in the game's F1 menu, where they change at once.");
     else if (s_page == PAGE_CONTROLS)
         set_status("Click a key box (or choose it and press Enter), then press the new key. Delete clears it.");
     else if (s_page == PAGE_ONLINE)
@@ -328,9 +347,24 @@ static void draw_note(HDC dc, int x0, int y0, int x1, int y1, const char *s, COL
     hz_text(dc, s_f.fine, c, &r, s, DT_LEFT | DT_WORDBREAK);
 }
 
+static void draw_extras(HDC dc, const RECT *a)
+{
+    int i, rh = px(28), y = a->top;
+    for (i = 0; i < EX_COUNT; i++) {
+        RECT row, l, r;
+        if (i == EX_HEADS) { draw_note(dc, a->left + px(8), y + px(3), a->right, y + px(22), "CHEATS: never used in an online game", HZ_YELLOW); y += px(22); }
+        SetRect(&row, a->left, y, a->right, y + rh - px(3));
+        hz_option_row(dc, &s_f, &row, nhl_ex_option[i].label, nhl_ex_option[i].text[s_ex[i]],
+                      !s_in_buttons && s_sel == i, s_hover_row == i, 0, &l, &r);
+        add_hit(i, -1, &l); add_hit(i, -2, &r); add_hit(i, 2, &row);
+        y += rh;
+    }
+    draw_note(dc, a->left + px(8), y + px(2), a->right - px(8), a->bottom, nhl_ex_option[s_sel < EX_COUNT ? s_sel : 0].help, HZ_DIM);
+}
+
 static void draw_video(HDC dc, const RECT *a)
 {
-    int i, rh = px(42), y = a->top + px(10);
+    int i, rh = px(40), y = a->top + px(4);
     for (i = 0; i < NVIDEO; i++) {
         RECT row, l, r;
         SetRect(&row, a->left, y, a->right, y + rh - px(6));
@@ -340,10 +374,8 @@ static void draw_video(HDC dc, const RECT *a)
         y += rh;
     }
     draw_note(dc, a->left + px(8), y + px(8), a->right - px(8), a->bottom,
-              "Render Scale multiplies the size the game is drawn at: 1x is the Xbox's native 640x480. Fullscreen uses a "
-              "borderless full-screen window; Stretch image fills it instead of keeping the 4:3 shape. Frame Rate can go above "
-              "the original 60 frames a second; the game's speed stays the same. SMAA Ultra smooths jagged edges once the "
-              "picture is drawn.", HZ_DIM);
+              "Render Scale: 1x is the Xbox's own size. Widescreen shows more of the rink at both sides; the menus stay 4:3. "
+              "A higher Frame Rate keeps the game's speed. SMAA Ultra smooths jagged edges; Sharpening makes the picture crisper.", HZ_DIM);
 }
 
 static void draw_controls(HDC dc, const RECT *a)
@@ -500,6 +532,7 @@ static void draw(HDC dc, int w, int h)
     InflateRect(&area, -px(18), -px(14));
     s_nhits = 0;
     if (s_page == PAGE_VIDEO) draw_video(dc, &area);
+    else if (s_page == PAGE_EXTRAS) draw_extras(dc, &area);
     else if (s_page == PAGE_CONTROLS) draw_controls(dc, &area);
     else if (s_page == PAGE_ONLINE) draw_online(dc, &area);
     else draw_textures(dc, &area);
@@ -519,9 +552,15 @@ static void draw(HDC dc, int w, int h)
 }
 
 /* ---- actions ------------------------------------------------------------------------------------ */
-static void step_video(int row, int dir)
+static void step_video(int row, int dir)              /* the VIDEO and the EXTRAS page */
 {
     const VideoOpt *o = &VIDEO[row];
+    if (s_page == PAGE_EXTRAS) {
+        int n = nhl_ex_option[row].count;
+        s_ex[row] = (s_ex[row] + dir + n) % n;
+        changed();
+        return;
+    }
     s_vsel[row] = (s_vsel[row] + dir + o->count) % o->count;
     changed();
 }
@@ -585,6 +624,9 @@ static void do_reset(void)
     if (s_page == PAGE_VIDEO) {
         for (i = 0; i < NVIDEO; i++) s_vsel[i] = VIDEO[i].def;
         set_status("Default video settings restored. Click SAVE to keep them.");
+    } else if (s_page == PAGE_EXTRAS) {
+        memset(s_ex, 0, sizeof s_ex);
+        set_status("The game's own way restored. Click SAVE to keep it.");
     } else if (s_page == PAGE_TEXTURES) {
         s_tex_on = 0;
         for (i = 0; i < NTEXCAT; i++) s_tex_cat[i] = 1;
@@ -618,7 +660,7 @@ static void press_button(int b)
 /* Enter, Space or a click on the selected row */
 static void activate(void)
 {
-    if (s_page == PAGE_VIDEO) step_video(s_sel, +1);
+    if (s_page == PAGE_VIDEO || s_page == PAGE_EXTRAS) step_video(s_sel, +1);
     else if (s_page == PAGE_CONTROLS) listen_now();
     else if (s_page == PAGE_ONLINE) toggle_firewall();
     else toggle_tex(s_sel);
@@ -633,7 +675,7 @@ static void move_sel(int dy, int dx)
         return;
     }
     if (dx) {
-        if (s_page == PAGE_VIDEO) { step_video(s_sel, dx); return; }
+        if (s_page == PAGE_VIDEO || s_page == PAGE_EXTRAS) { step_video(s_sel, dx); return; }
         if (s_page == PAGE_CONTROLS) {
             int c = s_col + dx;
             if (c < 0) { if (s_sel >= KEY_ROWS) { s_sel -= KEY_ROWS; c = 1; } else c = 0; }
@@ -733,7 +775,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (hit_test(p.x, p.y, &row, &col)) {
             s_in_buttons = 0;
             s_sel = row;
-            if (s_page == PAGE_VIDEO) step_video(row, col == -1 ? -1 : +1);
+            if (s_page == PAGE_VIDEO || s_page == PAGE_EXTRAS) step_video(row, col == -1 ? -1 : +1);
             else if (s_page == PAGE_CONTROLS) { if (col == 0 || col == 1) { s_col = col; listen_now(); } }
             else if (s_page == PAGE_ONLINE) toggle_firewall();
             else toggle_tex(row);
@@ -745,7 +787,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         int row, col;
         if (!s_listen && hit_test(GET_X_LPARAM(l), GET_Y_LPARAM(l), &row, &col)) {
             s_sel = row; s_in_buttons = 0;
-            if (s_page == PAGE_VIDEO) step_video(row, -1);
+            if (s_page == PAGE_VIDEO || s_page == PAGE_EXTRAS) step_video(row, -1);
             else if (s_page == PAGE_CONTROLS && (col == 0 || col == 1)) {
                 s_col = col; s_key[row][col] = 0; s_dirty = 1;
                 set_status("Cleared. That action has no key in that box until you assign one.");
@@ -755,7 +797,7 @@ static LRESULT CALLBACK wndproc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_MOUSEWHEEL:
-        if (!s_listen && s_page == PAGE_VIDEO && s_hover_row >= 0) {
+        if (!s_listen && (s_page == PAGE_VIDEO || s_page == PAGE_EXTRAS) && s_hover_row >= 0) {
             s_sel = s_hover_row; s_in_buttons = 0;
             step_video(s_hover_row, GET_WHEEL_DELTA_WPARAM(w) > 0 ? +1 : -1);
             refresh();

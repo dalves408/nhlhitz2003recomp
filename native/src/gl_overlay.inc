@@ -13,21 +13,60 @@ extern int netplay_on(void);   /* netplay.c */
 extern int netplay_lobby_state(void);
 extern volatile int nhl_input_block;
 extern void xbox_set_vblank_hz(unsigned hz);
-enum{IT_RES,IT_FS,IT_STRETCH,IT_VSYNC,IT_FPS,IT_AA,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
+enum{IT_RES,IT_FS,IT_STRETCH,IT_VSYNC,IT_FPS,IT_AA,IT_SHARP,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
 static const unsigned SET_FPS_HZ[6]={30,60,120,144,240,0};
-static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Stretch image","VSync","Frame Rate","SMAA Ultra","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
+static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Picture","VSync","Frame Rate","SMAA Ultra","Sharpening","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
 static const char *const SET_RES[5]={"1x  640x480 (Native)","2x  1280x960","3x  1920x1440","4x  2560x1920","5x  3200x2400"};
 static const char *const SET_OFFON[2]={"Off","On"};
 static const char *const SET_ANISO[5]={"Off","2x","4x","8x","16x"};
-static const char *const SET_STRETCH[2]={"Off (4:3)","On (fills window)"};
+static const char *const SET_STRETCH[3]={"4:3 (original)","Widescreen 16:9","Stretched to fit"};
+static const char *const SET_SHARP[4]={"Off","Low","Medium","High"};
 static const char *const SET_FPS[6]={"30","60 (original)","120","144","240","Uncapped"};
 static int ov_mode;            /* 0 none, 1 quit prompt, 2 settings, 3 restart prompt (item 25), 4 the online connection screen */
-static int ov_page,ov_tabs,ov_paused;   /* F1: 0 SETTINGS / 1 ONLINE; the cursor is on the tabs; the overlay holds the game */
+static int ov_ex;   /* the EXTRAS page's option */
+static int ov_page,ov_tabs,ov_paused;   /* F1: PG_SETTINGS, PG_ONLINE or PG_EXTRAS; the cursor is on the tabs; the overlay holds the game */
 static int net_stage,net_sel,net_waited,net_left;static char net_name[40];
 static void ov_restart(void);
+static int s_stretch,s_sharpen,s_vsync,s_fpsi=1,s_hires,s_hires_boot,s_scale_cfg=1;
+/* The largest 4:3 (or, while the widescreen picture is on, 16:9) area of a w x h window, or all of it. */
+static void pic_fit(int w,int h,int *vw,int *vh)
+{
+    int n=nhl_wide_now?16:4,d=nhl_wide_now?9:3;
+    *vw=w;*vh=w*d/n;if(*vh>h){*vh=h;*vw=h*n/d;}if(s_stretch){*vw=w;*vh=h;}
+}
+/* F1 "Sharpening": shows the picture through a small program (as in backend_d3d11.c): away from the average of the
+ * four neighbours, less where there is strong contrast already, never past the darkest and brightest of them. */
+static int sharpen_show(GLuint tex,int tw,int th,int x,int y,int vw,int vh)
+{
+    static GLuint prog;static int failed;static GLint u_d,u_k;
+    if(!s_sharpen||failed||!tex||vw<1||vh<1)return 0;
+    if(!prog){
+        static const char *vs="#version 330\nout vec2 uv;void main(){vec2 p=vec2((gl_VertexID<<1)&2,gl_VertexID&2);uv=vec2(p.x,1.0-p.y);gl_Position=vec4(p*2.0-1.0,0.0,1.0);}\n",
+            *fs="#version 330\nin vec2 uv;out vec4 o;uniform sampler2D t;uniform vec2 d;uniform float k;\n"
+                "void main(){vec3 c=texture(t,uv).rgb,a=texture(t,uv-vec2(0.0,d.y)).rgb,b=texture(t,uv+vec2(0.0,d.y)).rgb,l=texture(t,uv-vec2(d.x,0.0)).rgb,r=texture(t,uv+vec2(d.x,0.0)).rgb;\n"
+                "vec3 lo=min(c,min(min(a,b),min(l,r))),hi=max(c,max(max(a,b),max(l,r)));\n"
+                "o=vec4(clamp(c+(c-(a+b+l+r)*0.25)*k*(1.0-(hi-lo)),lo,hi),1.0);}\n";
+        GLuint v=glCreateShader(GL_VERTEX_SHADER),f=glCreateShader(GL_FRAGMENT_SHADER);GLint ok=0;
+        glShaderSource(v,1,&vs,NULL);glCompileShader(v);glShaderSource(f,1,&fs,NULL);glCompileShader(f);
+        prog=glCreateProgram();glAttachShader(prog,v);glAttachShader(prog,f);glLinkProgram(prog);glDeleteShader(v);glDeleteShader(f);
+        glGetProgramiv(prog,GL_LINK_STATUS,&ok);
+        if(!ok){fprintf(stderr,"[GL] sharpening: setup failed, it stays off\n");glDeleteProgram(prog);prog=0;failed=1;return 0;}
+        glUseProgram(prog);glUniform1i(glGetUniformLocation(prog,"t"),0);u_d=glGetUniformLocation(prog,"d");u_k=glGetUniformLocation(prog,"k");
+    }
+    float rx=(float)tw/vw,ry=(float)th/vh;if(rx<1)rx=1;if(ry<1)ry=1;
+    glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);
+    glViewport(x,y,vw,vh);glUseProgram(prog);glUniform2f(u_d,rx/tw,ry/th);glUniform1f(u_k,s_sharpen*0.8f);
+    if(!smaa_vao)glGenVertexArrays(1,&smaa_vao);
+    glBindVertexArray(smaa_vao);glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,tex);
+    if(!smaa_samp&&!smaa_lin){glGenSamplers(1,&smaa_lin);glSamplerParameteri(smaa_lin,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glSamplerParameteri(smaa_lin,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+        glSamplerParameteri(smaa_lin,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glSamplerParameteri(smaa_lin,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);}
+    glBindSampler(0,smaa_samp?smaa_samp:smaa_lin);glDrawArrays(GL_TRIANGLES,0,3);
+    glBindSampler(0,0);bound_samplers[0]=~0u;glBindVertexArray(vao);
+    program=0;state_valid=0;viewport_w=viewport_h=0;pack_invalidate_bindings(0);
+    return 1;
+}
 static char ov_cwd[4096];
 static int ov_qsel,ov_sel,ov_armed;
-static int s_stretch,s_vsync,s_fpsi=1,s_hires,s_hires_boot,s_scale_cfg=1;
 
 static int ov_cfg_path(char *o,size_t n)
 {
@@ -87,7 +126,9 @@ static void ov_settings_load(void)
     {int hz=cfg_get("frame_rate",60);s_fpsi=fps_index(hz);
      if(!present_env){env_default("RECOMP_PRESENT_HZ",(int)SET_FPS_HZ[s_fpsi]);
         if(SET_FPS_HZ[s_fpsi]&&SET_FPS_HZ[s_fpsi]!=60)xbox_set_vblank_hz(SET_FPS_HZ[s_fpsi]);}}
-    s_stretch=cfg_get("stretch",0)!=0;
+    {int pic=cfg_get("picture",cfg_get("stretch",0)?2:0);   /* 0 4:3, 1 widescreen, 2 stretched; an older file has stretch=1 */
+     s_stretch=pic==2;nhl_ex_load(cfg_get_s);if(!nhl_wide_on)nhl_wide_on=pic==1;}
+    s_sharpen=getenv("RECOMP_SHARPEN")?atoi(getenv("RECOMP_SHARPEN")):cfg_get("sharpen",0);if(s_sharpen<0||s_sharpen>3)s_sharpen=0;
     s_hires=getenv("RECOMP_HIRES")?atoi(getenv("RECOMP_HIRES"))!=0:cfg_get_s("textures","enabled",0)!=0;s_hires_boot=s_hires;
     {const char *rs=getenv("RECOMP_RENDER_SCALE");int sc=rs?atoi(rs):cfg_get("resolution_scale",1);if(sc<2&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);}}   /* item 27: 1x means hi-res off */
 }
@@ -116,13 +157,13 @@ static int aniso_index(void){return anisotropy>=16?4:anisotropy>=8?3:anisotropy>
 static int set_disabled(int i){return i==IT_HIRES&&(s_scale_cfg<2||!hitz_gl_pack_available(5));}
 static int set_count(int i)
 {
-    switch(i){case IT_RES:case IT_ANISO:return 5;case IT_FPS:return 6;
-    case IT_AA:case IT_FS:case IT_STRETCH:case IT_VSYNC:case IT_HIRES:return 2;}return 0;
+    switch(i){case IT_RES:case IT_ANISO:return 5;case IT_FPS:return 6;case IT_STRETCH:return 3;case IT_SHARP:return 4;
+    case IT_AA:case IT_FS:case IT_VSYNC:case IT_HIRES:return 2;}return 0;
 }
 static int set_get(int i)
 {
     switch(i){case IT_RES:return s_scale_cfg-1;case IT_FS:return (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN_DESKTOP)?1:0;
-    case IT_STRETCH:return s_stretch;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return smaa_on;case IT_HIRES:return s_hires;}
+    case IT_STRETCH:return s_stretch?2:nhl_wide_on?1:0;case IT_SHARP:return s_sharpen;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return smaa_on;case IT_HIRES:return s_hires;}
     return 0;
 }
 static const char *set_text(int i)
@@ -130,7 +171,7 @@ static const char *set_text(int i)
     static char b[96];int v=set_get(i);
     switch(i){
     case IT_RES:return SET_RES[v];
-    case IT_STRETCH:return SET_STRETCH[v];case IT_FPS:return SET_FPS[v];case IT_ANISO:return SET_ANISO[v];
+    case IT_STRETCH:return SET_STRETCH[v];case IT_SHARP:return SET_SHARP[v];case IT_FPS:return SET_FPS[v];case IT_ANISO:return SET_ANISO[v];
     case IT_FS:case IT_VSYNC:case IT_AA:return SET_OFFON[v];
     case IT_HIRES:{   /* JOJO item 24: plain On/Off when it matches this session's pack state */
         if(s_scale_cfg<2)return "Off (Needs 2x+)";   /* item 27: everything applies live */
@@ -144,7 +185,8 @@ static void set_put(int i,int v)
     case IT_RES:s_scale_cfg=v+1;cfg_put("resolution_scale",s_scale_cfg);scale_want=(unsigned)s_scale_cfg;
         if(s_scale_cfg<2&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);hitz_gl_pack_set_live(0);textures_flush();}break;   /* 1x turns hi-res off */   /* item 27: targets rebuilt after this frame */
     case IT_FS:SDL_SetWindowFullscreen(window,v?SDL_WINDOW_FULLSCREEN_DESKTOP:0);cfg_put("fullscreen",v);break;
-    case IT_STRETCH:s_stretch=v;cfg_put("stretch",v);break;
+    case IT_STRETCH:s_stretch=v==2;nhl_wide_on=v==1;cfg_put("picture",v);break;
+    case IT_SHARP:s_sharpen=v;cfg_put("sharpen",v);break;
     case IT_VSYNC:s_vsync=v;cfg_put("vsync",v);ov_apply_swap();break;
     case IT_FPS:s_fpsi=v;present_hz=SET_FPS_HZ[v];cfg_put("frame_rate",(int)SET_FPS_HZ[v]);xbox_set_vblank_hz(SET_FPS_HZ[v]?SET_FPS_HZ[v]:60);ov_apply_swap();break;
     case IT_ANISO:{float a=v?(float)(1<<v):1.0f,mx=1;
@@ -431,14 +473,14 @@ static void ov_draw(int cw,int ch)
         float dx=(cw-dw)/2,dy=(ch-dh)/2,x0=dx+30*s,x1=dx+dw-30*s,y=dy+108*s,rh=40*s;
         ov_frame(dx,dy,dx+dw,dy+dh,s);
         ov_brand(dx+18*s,dy+12*s,78*s);
-        Od o={s,dx,dy};od_tabs(&o,354,ov_page,ov_page?om_sel()<0:ov_tabs);
-        if(ov_page){OmPage p;om_fill(&p);od_online(&o,&p);}else{
+        Od o={s,dx,dy};od_tabs(&o,354,ov_page,ov_page==PG_ONLINE?om_sel()<0:ov_tabs);
+        if(ov_page==PG_EXTRAS)od_extras(&o,ov_tabs?-1:ov_ex);else if(ov_page){OmPage p;om_fill(&p);od_online(&o,&p);}else{
         for(int i=0;i<IT_CLOSE;i++){char buf[128];snprintf(buf,sizeof buf,"%s",set_text(i));
             ov_option(x0,y,x1,y+rh-6*s,SET_LABEL[i],buf,i==ov_sel&&!ov_tabs,set_disabled(i),s);y+=rh;}
         {float bw=250*s,by=y+8*s,bh=40*s;
          ov_button(x0,by,x0+bw,by+bh,"CLOSE MENU",ov_sel==IT_CLOSE&&!ov_tabs,s);
          ov_button(x1-bw,by,x1,by+bh,ov_armed?"PRESS AGAIN TO QUIT":"QUIT GAME",ov_sel==IT_QUIT&&!ov_tabs,s);}
-        ov_hints(x0,x1,dy+dh-34*s,24*s,"CHANGE","CLOSE","Arrows or D-pad: choose and change.  Tab, or LB / RB: Online.  F1 or Esc closes.",s);}
+        ov_hints(x0,x1,dy+dh-34*s,24*s,"CHANGE","CLOSE","Arrows or D-pad: choose and change.  Tab, or LB / RB: next page.  F1 or Esc closes.",s);}
     }
     ov_flush();
     {   /* RECOMP_OVERLAY_SHOT=<path>: each drawn overlay frame is also saved as <path>-<n>.ppm (for checking its look) */
@@ -460,7 +502,7 @@ static void ov_draw(int cw,int ch)
 }
 extern void xbox_time_pause_begin(void),xbox_time_pause_end(void),xa2_set_muted(int);
 /* item 27: as backend_d3d11.c quit_open/quit_close: the guest clocks stop and the sound is muted while an overlay is up */
-static void ov_set_page(int p){ov_page=p;ov_tabs=0;ov_armed=0;if(p)om_open();}
+static void ov_set_page(int p){ov_page=p;ov_tabs=0;ov_armed=0;if(p==PG_ONLINE)om_open();}
 /* An online game runs on under the menu: the others are playing it too. */
 static void ov_open(int m){if(!ov_mode){ov_paused=!netplay_on();if(ov_paused){xbox_time_pause_begin();xa2_set_muted(1);}fprintf(stderr,"[GL-OVERLAY] %s\n",ov_paused?"pause":"open, the online game runs on");}
     ov_mode=m;ov_qsel=0;ov_armed=0;if(m==2){ov_sel=0;ov_set_page(netplay_on()||netplay_lobby_state()?1:ov_page);}nhl_input_block=1;}
@@ -516,7 +558,7 @@ static void online_action(int a,int pad)
 {
     int r=OM_STAY;
     if(om_sel()<0){                                   /* on the tabs */
-        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(0);ov_tabs=1;}else if(a==OV_DOWN||a==OV_OK)om_set_sel(0);
+        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(od_next_page(ov_page,a==OV_LEFT?-1:1));ov_tabs=1;}else if(a==OV_DOWN||a==OV_OK)om_set_sel(0);
         return;}
     switch(a){case OV_UP:r=om_action(OM_UP);break;case OV_DOWN:r=om_action(OM_DOWN);break;case OV_LEFT:r=om_action(OM_LEFT);break;
     case OV_RIGHT:r=om_action(OM_RIGHT);break;case OV_OK:r=om_action(pad?OM_PAD_A:OM_ENTER);break;}
@@ -546,6 +588,7 @@ static int online_type(const SDL_Event *e)
     if(!ch)return 0;
     om_char(ch);return 1;
 }
+static int ov_tab_back;   /* LB: the tab before */
 static void ov_action(int a)
 {
     if(ov_mode==4){net_action(a);return;}
@@ -564,10 +607,14 @@ static void ov_action(int a)
         return;
     }
     int n;
-    if(a==OV_TAB){ov_set_page(!ov_page);return;}
-    if(ov_page&&a!=OV_BACK){online_action(a,ov_from_pad);return;}
+    if(a==OV_TAB){ov_set_page(od_next_page(ov_page,ov_tab_back?-1:1));return;}
+    if(ov_page==PG_ONLINE&&a!=OV_BACK){online_action(a,ov_from_pad);return;}
     if(ov_tabs&&a!=OV_BACK){                          /* the cursor is on the tabs */
-        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(1);om_set_sel(-1);}else if(a==OV_UP){ov_tabs=0;ov_sel=IT_QUIT;}else if(a==OV_DOWN||a==OV_OK){ov_tabs=0;ov_sel=0;}
+        if(a==OV_LEFT||a==OV_RIGHT){ov_set_page(od_next_page(ov_page,a==OV_LEFT?-1:1));if(ov_page==PG_ONLINE)om_set_sel(-1);else ov_tabs=1;}else if(a==OV_UP){ov_tabs=0;ov_sel=IT_QUIT;ov_ex=EX_COUNT-1;}else if(a==OV_DOWN||a==OV_OK){ov_tabs=0;ov_sel=0;ov_ex=0;}
+        return;}
+    if(ov_page==PG_EXTRAS&&a!=OV_BACK){
+        if(a==OV_UP){if(ov_ex)ov_ex--;else ov_tabs=1;}else if(a==OV_DOWN)ov_ex=(ov_ex+1)%EX_COUNT;
+        else if(a==OV_LEFT||a==OV_RIGHT||a==OV_OK)nhl_ex_step(ov_ex,a==OV_LEFT?-1:1,cfg_put_s);
         return;}
     if(a==OV_UP&&ov_sel==0){ov_tabs=1;ov_armed=0;return;}
     switch(a){
@@ -590,8 +637,8 @@ static int ov_event(const SDL_Event *e)
         if(ov_mode==4&&(k==SDLK_ESCAPE||k==SDLK_F1))return 1;   /* the connection screen wants an answer */
         if(k==SDLK_ESCAPE){if(ov_mode==2)ov_settings_close();else ov_close();return 1;}
         if(k==SDLK_F1){if(ov_mode==2)ov_settings_close();else if(ov_mode==3)ov_close();else ov_open(2);return 1;}
-        if(ov_mode==2&&ov_page&&online_type(e))return 1;
-        if(e->key.repeat&&(k==SDLK_RETURN||k==SDLK_KP_ENTER)&&ov_mode==2&&ov_page)return 1;
+        if(ov_mode==2&&ov_page==PG_ONLINE&&online_type(e))return 1;
+        if(e->key.repeat&&(k==SDLK_RETURN||k==SDLK_KP_ENTER)&&ov_mode==2&&ov_page==PG_ONLINE)return 1;
         switch(k){case SDLK_UP:ov_action(OV_UP);break;case SDLK_DOWN:ov_action(OV_DOWN);break;case SDLK_LEFT:ov_action(OV_LEFT);break;
         case SDLK_RIGHT:ov_action(OV_RIGHT);break;case SDLK_TAB:ov_action(OV_TAB);break;case SDLK_RETURN:case SDLK_KP_ENTER:case SDLK_SPACE:ov_action(OV_OK);break;
         case SDLK_y:ov_action(OV_YES);break;case SDLK_n:ov_action(OV_NO);break;}
@@ -610,9 +657,9 @@ static int ov_event(const SDL_Event *e)
      }}
     if(ov_mode&&e->type==SDL_CONTROLLERBUTTONDOWN){
         ov_from_pad=1;
-        switch(HITZ_PADBUTTON(*e)){case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(ov_mode==2)ov_action(OV_TAB);break;
-        case SDL_CONTROLLER_BUTTON_Y:if(ov_mode==2&&ov_page)om_action(OM_PHONE);break;
-        case SDL_CONTROLLER_BUTTON_X:if(ov_mode==2&&ov_page&&om_sel()>=0)om_action(OM_BACKSPACE);break;
+        switch(HITZ_PADBUTTON(*e)){case SDL_CONTROLLER_BUTTON_LEFTSHOULDER:case SDL_CONTROLLER_BUTTON_RIGHTSHOULDER:if(ov_mode==2){ov_tab_back=HITZ_PADBUTTON(*e)==SDL_CONTROLLER_BUTTON_LEFTSHOULDER;ov_action(OV_TAB);ov_tab_back=0;}break;
+        case SDL_CONTROLLER_BUTTON_Y:if(ov_mode==2&&ov_page==PG_ONLINE)om_action(OM_PHONE);break;
+        case SDL_CONTROLLER_BUTTON_X:if(ov_mode==2&&ov_page==PG_ONLINE&&om_sel()>=0)om_action(OM_BACKSPACE);break;
         case SDL_CONTROLLER_BUTTON_DPAD_UP:ov_action(OV_UP);break;case SDL_CONTROLLER_BUTTON_DPAD_DOWN:ov_action(OV_DOWN);break;
         case SDL_CONTROLLER_BUTTON_DPAD_LEFT:ov_action(OV_LEFT);break;case SDL_CONTROLLER_BUTTON_DPAD_RIGHT:ov_action(OV_RIGHT);break;
         case SDL_CONTROLLER_BUTTON_A:ov_action(OV_OK);break;case SDL_CONTROLLER_BUTTON_B:case SDL_CONTROLLER_BUTTON_START:if(ov_mode!=4)ov_action(OV_BACK);break;}
@@ -623,7 +670,7 @@ static int ov_event(const SDL_Event *e)
 }
 static void ov_blit_frame(Target *r,int w,int h)
 {
-    int vw=w,vh=w*3/4;if(vh>h){vh=h;vw=h*4/3;}if(s_stretch){vw=w;vh=h;}
+    int vw,vh;pic_fit(w,h,&vw,&vh);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
     glBindFramebuffer(GL_READ_FRAMEBUFFER,smaa_shown(r));glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
 }
@@ -710,7 +757,7 @@ static void ov_pause(Target *r)
 {
     int shot=getenv("RECOMP_OVERLAY_SHOT")!=NULL;
     const char *hv=getenv("RECOMP_OVERLAY_HOLD_MS");Uint32 hold=hv?(Uint32)atoi(hv):0,t0=SDL_GetTicks();   /* test only: auto-close */
-    while(ov_mode&&ov_paused){om_poll();if(ov_mode==2&&ov_page)om_tick();if(hold&&SDL_GetTicks()-t0>hold){ov_close();break;}int w,h;SDL_GL_GetDrawableSize(window,&w,&h);
+    while(ov_mode&&ov_paused){om_poll();if(ov_mode==2&&ov_page==PG_ONLINE)om_tick();if(hold&&SDL_GetTicks()-t0>hold){ov_close();break;}int w,h;SDL_GL_GetDrawableSize(window,&w,&h);
         if(r)ov_blit_frame(r,w,h);else{glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);}
         ov_draw(w,h);SDL_GL_SwapWindow(window);SDL_Delay(8);events();
         if(shot&&ov_mode)SDL_Delay(1);}

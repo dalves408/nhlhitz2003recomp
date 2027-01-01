@@ -7,6 +7,7 @@
 volatile int nhl_input_block;
 void xbox_time_pause_begin(void){} void xbox_time_pause_end(void){} void xa2_set_muted(int m){(void)m;}
 void xbox_set_vblank_hz(unsigned hz){(void)hz;}
+int netplay_on(void){return 0;}
 /* With RECOMP_GL_MSAA>1 draws land in a multisampled FBO, which glReadPixels
  * cannot read; resolve the bound target first, as texture()/flip() do. */
 static void test_resolve_bound(void){GLint cur=0;glGetIntegerv(GL_DRAW_FRAMEBUFFER_BINDING,&cur);

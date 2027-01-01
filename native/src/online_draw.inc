@@ -16,19 +16,49 @@ enum { OD_LEFT, OD_CENTER, OD_RIGHT };
 #define OD_DARK   0x080A0E
 #define OD_SEL    0x102A5C
 
-/* SETTINGS | ONLINE beside the brand. focus: the cursor is on them (then the open one is lit like a button). */
+/* The F1 menu's pages, and their order as tabs. */
+enum { PG_SETTINGS, PG_ONLINE, PG_EXTRAS };
+static const int OD_ORDER[3] = { PG_SETTINGS, PG_EXTRAS, PG_ONLINE };
+static int od_next_page(int page, int dir)
+{
+    int i;
+    for (i = 0; i < 2 && OD_ORDER[i] != page; i++) {}
+    return OD_ORDER[(i + (dir < 0 ? 2 : 1)) % 3];
+}
+
+/* SETTINGS | EXTRAS | ONLINE beside the brand. focus: the cursor is on them (then the open one is lit like a button). */
 static void od_tabs(Od *o, float x, int active, int focus)
 {
-    static const char *const T[2] = { "SETTINGS", "ONLINE" };
+    static const char *const T[3] = { "SETTINGS", "EXTRAS", "ONLINE" };
     int i;
-    for (i = 0; i < 2; i++) {
-        float x0 = x + i * 186, x1 = x0 + 176, y0 = 34, y1 = 74;
+    for (i = 0; i < 3; i++) if (OD_ORDER[i] == active) { active = i; break; }
+    for (i = 0; i < 3; i++) {
+        float x0 = x + i * 126, x1 = x0 + 120, y0 = 34, y1 = 74;
         if (i == active && focus) { od_button(o, x0, y0, x1, y1, T[i], 1); continue; }
         od_rect(o, x0, y0, x1, y1, i == active ? OD_SEL : OD_DARK);
         od_edge(o, x0, y0, x1, y1, i == active ? OD_YELLOW : OD_STEEL);
         if (i == active) od_rect(o, x0, y1 - 4, x1, y1, OD_ORANGE);
         od_text(o, OD_HEAD, T[i], x0, y0, x1, y1, OD_CENTER, i == active ? OD_YELLOW : OD_TEXT);
     }
+}
+
+/* the EXTRAS page (extras.h). sel: the option with the cursor, -1 the tabs */
+static void od_extras(Od *o, int sel)
+{
+    const float x0 = 30, x1 = 730;
+    float y = 98;
+    int i;
+    for (i = 0; i < EX_COUNT; i++, y += 31) {
+        if (i == EX_HEADS) {
+            od_text(o, OD_BODY, netplay_on() ? "CHEATS (off in an online game)" : "CHEATS (never used in an online game)", x0 + 4, y, x1, y + 22, OD_LEFT, OD_ORANGE);
+            y += 23;
+        }
+        od_option(o, x0, y, x1, y + 28, nhl_ex_option[i].label,
+                  nhl_ex_locked(i) ? "Off online" : nhl_ex_option[i].text[nhl_ex[i]], i == sel, nhl_ex_locked(i));
+    }
+    od_text(o, OD_BODY, sel >= 0 ? nhl_ex_option[sel].help : "Changes are saved and, except the intro movies, used at once.",
+            x0, y + 1, x1, y + 24, OD_CENTER, OD_YELLOW);
+    od_hints(o, x0, 554, x1, 578, "CHANGE", "CLOSE", "Arrows or D-pad: choose and change.  Tab, or LB / RB: next page.  F1 or Esc closes.");
 }
 
 /* The phone chat's card, 216 high, in place of the messages: the QR code and what to do with it. The code is dark on
@@ -111,7 +141,7 @@ static void od_online(Od *o, const OmPage *p)
         od_button(o, bx, y, bx + w, y + 38, p->buttons[i], p->sel == p->nrows + i);
     }
     od_text(o, OD_BODY, p->help, x0, y + 44, x1, y + 68, OD_CENTER, OD_YELLOW);
-    od_hints(o, x0, 554, x1, 578, "SELECT", "CLOSE", "Tab, or LB / RB: Settings and Online.   F1 or Esc closes.");
+    od_hints(o, x0, 554, x1, 578, "SELECT", "CLOSE", "Tab, or LB / RB: next page.   F1 or Esc closes.");
 }
 
 /* The connection screen, 600 x 330: stage 1 the game waits for the other player, 2 the other player is

@@ -347,14 +347,17 @@ void hz_header(HDC dc, const HzFonts *f, const RECT *band, const char *title,
                const char *const *tabs, int ntabs, int active, RECT *tab_rects)
 {
     RECT pr = *band;
-    int x = band->left, i, k = (band->bottom - band->top) / 2;
+    int x = band->left, i, k = (band->bottom - band->top) / 2, pad = hz_px(f, 40), all = 0;
     if (title && title[0]) {
         pr.right = pr.left + hz_text_width(dc, f->title, title) + k * 2 + hz_px(f, 40);
         hz_plate(dc, f, &pr, title);
         x = pr.right + hz_px(f, 14);
     }
+    for (i = 0; i < ntabs; i++) all += hz_text_width(dc, f->head, tabs[i]) + hz_px(f, 4);
+    if (ntabs && all + pad * ntabs > band->right - x) pad = (band->right - x - all) / ntabs;      /* many tabs: narrower */
+    if (pad < hz_px(f, 16)) pad = hz_px(f, 16);
     for (i = 0; i < ntabs; i++) {
-        int w = hz_text_width(dc, f->head, tabs[i]) + hz_px(f, 40), kk = hz_px(f, 8);
+        int w = hz_text_width(dc, f->head, tabs[i]) + pad, kk = hz_px(f, 8);
         RECT tr;
         POINT p[4];
         SetRect(&tr, x, band->top + hz_px(f, 8), x + w, band->bottom - hz_px(f, 4));

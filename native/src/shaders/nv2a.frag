@@ -16,7 +16,7 @@ const uvec4 words[8] = uvec4[8](RC_WORDS);
 uniform vec4 fogc, uvs[4];
 uniform uvec4 stg[16];
 uniform uint atest, afunc, use_rc;
-uniform float aref;
+uniform float aref,iceclear;
 uniform sampler2D tx0, tx1, tx2, tx3;
 #define NEEDS(k) true
 float saturate(float x) { return clamp(x,0.0,1.0); }
@@ -207,5 +207,6 @@ void main() {
   }
   out4 = saturate(out4);
   alpha_test(out4.a);
+  out4.a *= 1.0 - iceclear;   // the ice over its reflections (extras.h)
   fragColor = out4;
 }

@@ -52,6 +52,8 @@ sharper graphics, support for most controllers, and up to four players on one PC
 | **Online play** | Up to 4 players on up to 4 PCs, Windows and Linux together, with a lobby and chat |
 | **Phone chat** | Scan a QR code and chat from your phone's browser; there is no app to install |
 | **Four controllers** | Xbox, PlayStation, Switch and most other pads, with rumble; plug them in while you play |
+| **Widescreen** | Real 16:9 on the ice, showing more of the rink instead of stretching it |
+| **Extras and cheats** | Skip the intros, stronger ice reflections, big heads, unlimited turbo and more |
 | **Sharper picture** | 1x to 5x the Xbox's resolution, SMAA Ultra anti-aliasing, up to 16x anisotropic filtering |
 | **Hi-res textures** | Optional pack of about 6,200 textures at 4x size: ice, boards, logos, jerseys and faces |
 | **Frame rate** | 30, 60 (original), 120, 144, 240 or uncapped; the game's speed stays the same |
@@ -159,14 +161,27 @@ Press **F1** in the game, or hold **Back** and press **Start** on controller 1. 
 | --- | --- |
 | **Render Scale** | 1x (640x480, the Xbox's own) to 5x (3200x2400) |
 | **Fullscreen** | On (borderless) or Off |
-| **Stretch image** | Off keeps the original 4:3 shape; On fills the window |
+| **Picture** | 4:3 (original), Widescreen 16:9 (more of the rink at both sides; the menus stay 4:3) or Stretched to fit |
 | **VSync** | On by default: without it a fast camera pan judders |
 | **Frame Rate** | 30, 60 (original), 120, 144, 240 or uncapped |
 | **SMAA Ultra** | On or Off: smooths jagged edges |
+| **Sharpening** | Off, Low, Medium or High |
 | **Anisotropic filter** | Off to 16x: keeps the ice and boards sharp at a distance |
 | **Hi-res textures** | On or Off, also with **F8**; needs the texture pack and Render Scale 2x or higher |
 
-The separate **Settings** program has the same video options, and also changes the keyboard, chooses which kinds of hi-res textures are used, and
+The **EXTRAS** tab beside it has:
+
+| Extra | Choices |
+| --- | --- |
+| **Skip intro movies** | Goes straight past the company movies and the opening movie |
+| **Ice reflections** | Game's own, Stronger or Mirror |
+| **Ice spray** | Normal, More or A lot |
+| **Players on the bench** | Shown or Hidden, which is less work for a slow PC |
+| **Cheats** | Big heads, unlimited turbo, bulldozer puck, fights, puck size, trail, glow and shadow, empty stands |
+
+Ice spray, hidden benches and the cheats are off in an online game, and the cheats never change your saved options.
+
+The separate **Settings** program has the same options, and also changes the keyboard, chooses which kinds of hi-res textures are used, and
 opens or closes the Windows Firewall ports.
 
 <details>

@@ -2,7 +2,7 @@
 // Raw vertex input layout is shared with Nv2aGpuVs in nv2a_pbx.h.
 layout(std430,binding=0) readonly buffer Raw { uint rb[]; };
 uniform vec2 surf, gaa;
-uniform float zscale,gfpx,gfpy;
+uniform float zscale,gfpx,gfpy,wide;
 uniform uint gfogmode,gindexed;
 out vec4 raw_position,v_color,v_d1;
 out vec4 v_tc[4];
@@ -62,7 +62,7 @@ void main(){
     if(floatBitsToUint(P.w)==0u)P.w=1.0;
     P.xy*=gaa;
     raw_position=P;
-    precise vec2 xy=(P.xy/surf*2.0-1.0)*P.w;
+    precise vec2 xy=(P.xy/surf*2.0-1.0)*vec2(wide,1.0)*P.w;
     precise float z=(min(P.z*zscale,1.0)*2.0-1.0)*P.w;
     gl_Position=vec4(xy,z,P.w);
     v_color=saturate(O[3]);v_d1=saturate(O[4]);
