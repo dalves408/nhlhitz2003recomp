@@ -52,7 +52,7 @@ sharper graphics, support for most controllers, and up to four players on one PC
 | **Online play** | Up to 4 players on up to 4 PCs, Windows and Linux together, with a lobby and chat |
 | **Phone chat** | Scan a QR code and chat from your phone's browser; there is no app to install |
 | **Four controllers** | Xbox, PlayStation, Switch and most other pads, with rumble; plug them in while you play |
-| **Widescreen** | Real 16:9 on the ice, showing more of the rink instead of stretching it |
+| **Widescreen** | Real 16:9, never stretched: more of the rink on the ice, and menus that fill the screen |
 | **Extras and cheats** | Skip the intros, stronger ice reflections, big heads, unlimited turbo and more |
 | **Sharper picture** | 1x to 5x the Xbox's resolution, SMAA Ultra anti-aliasing, up to 16x anisotropic filtering |
 | **Hi-res textures** | Optional pack of about 6,200 textures at 4x size: ice, boards, logos, jerseys and faces |
@@ -71,12 +71,12 @@ Get the files from the [latest release](https://github.com/dalves408/nhlhitz2003
 
 | How you play | Download |
 | --- | --- |
-| **Windows** | `NHLHitz2003-Setup-1.0.4.exe` |
-| **Linux** | `NHLHitz2003-1.0.4-Linux-x64.AppImage` |
-| **RecompLauncher on Windows** | `NHLHitz2003-1.0.4-Windows-x64.zip` |
+| **Windows** | `NHLHitz2003-Setup-1.0.5.exe` |
+| **Linux** | `NHLHitz2003-1.0.5-Linux-x64.AppImage` |
+| **RecompLauncher on Windows** | `NHLHitz2003-1.0.5-Windows-x64.zip` |
 | **RecompLauncher on Linux** | the same AppImage (the launcher picks it; the `.tar.gz` holds a copy) |
 
-What changed: [1.0.4 release notes](docs/RELEASE-1.0.4.md). Older versions: [1.0.3](docs/RELEASE-1.0.3.md),
+What changed: [1.0.5 release notes](docs/RELEASE-1.0.5.md). Older versions: [1.0.4](docs/RELEASE-1.0.4.md), [1.0.3](docs/RELEASE-1.0.3.md),
 [1.0.2](docs/RELEASE-1.0.2.md), [1.0.1](docs/RELEASE-1.0.1.md).
 
 | You need | Windows | Linux |
@@ -97,7 +97,7 @@ What changed: [1.0.4 release notes](docs/RELEASE-1.0.4.md). Older versions: [1.0
 
 **Linux**
 
-1. Make the AppImage executable (`chmod +x NHLHitz2003-1.0.4-Linux-x64.AppImage`) and open it.
+1. Make the AppImage executable (`chmod +x NHLHitz2003-1.0.5-Linux-x64.AppImage`) and open it.
 2. Choose a folder and your disc image or game folder. Everything else it needs is inside the AppImage.
 3. Open the AppImage in that folder to play.
 

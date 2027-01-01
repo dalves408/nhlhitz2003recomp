@@ -300,6 +300,17 @@ static void np_sample(int host_pad, uint32_t frame, uint8_t *g)
     memcpy(g + 14, &st.Gamepad.sThumbRX, 2); memcpy(g + 16, &st.Gamepad.sThumbRY, 2);
 }
 
+/* The title screen waits for Start, and after the startup race everyone would only be looking at it: the host's game
+ * presses it, a few times until the main menu opens. It travels like any press of the host's, so all stay in step. */
+static void np_press_start(uint32_t t, uint8_t *g)
+{
+    extern volatile LONG nhl_menu_opened;     /* nhl_skip_intros.h */
+    uint32_t n = s_hz == 30 ? 1u : 2u, k;
+    if (s_mode != NP_HOST || !s_ff_end || nhl_menu_opened || t < s_ff_end + 15u * n) return;
+    k = t - s_ff_end - 15u * n;
+    if (k < 300u * n && k % (20u * n) < 4u * n) g[0] |= 0x10;
+}
+
 /* ── input log / replay ───────────────────────────────────────── */
 static void np_log_frame(uint32_t f)
 {
@@ -1420,6 +1431,7 @@ void netplay_before_frame(uint32_t f)
         for (p = 0; p < NP_PORTS; p++)
             if (s_local_mask & (1u << p)) {
                 np_sample(hp++, t, s_in[t % NP_RING][p]);
+                if (hp == 1) np_press_start(t, s_in[t % NP_RING][p]);
                 s_tag[t % NP_RING][p] = t;
             }
     }
