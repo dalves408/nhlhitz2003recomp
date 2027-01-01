@@ -76,7 +76,26 @@ float wide_u(float u) {                     // extras.h: background art in the w
     return u + (s - 1.0) * (0.211 * (2.0 * t * t * t - 3.0 * t * t + 1.0) + 0.664 * (t * t * t - 2.0 * t * t + t));
   }
   u = 0.5 + (u - 0.5) * s;
-  return u < 0.0 ? -0.25 * u : u > 1.0 ? 1.0 - 0.25 * (u - 1.0) : u;
+  if (u >= 0.0 && u <= 1.0) return u;
+  float d = u < 0.0 ? -u : u - 1.0;           // the plain edge goes on; on black art the flames at the edge, back and forth
+  d = dot(textureLod(tx0, vec2(0.01, 0.01), 0.0).rgb, vec3(1.0, 1.0, 1.0)) < 0.3 ? abs(mod(d + 0.075, 0.15) - 0.075) : d * min(0.25, 0.0833 / max(s - 1.0, 0.01));
+  return u < 0.0 ? d : 1.0 - d;
+}
+vec4 wide_movie(vec2 uv) {                // extras.h: a movie, whole and in its shape; the sides go on from it, soft and darker
+  const vec2 part = vec2(0.625, 0.9375);      // the picture's part of its texture
+  bool boxed = iceclear <= -3.0;                 // with black bars above and below: as high as the screen
+  float s = 1.0 / (boxed ? -3.0 - iceclear : -2.0 - iceclear), z = boxed ? 1.32 : 1.0, e = 0.022, top = boxed ? 0.125 : 0.004;
+  vec2 q = 0.5 + (uv / part - 0.5) * vec2(s, 1.0) / z;
+  float d = max(e - q.x, q.x - 1.0 + e);
+  if (d <= 0.0) return textureLod(tx0, q * part, 0.0);
+  float x = q.x < 0.5 ? e + 0.6 * d : 1.0 - e - 0.6 * d, r = 0.35 * d, m = max(0.5 * (s / z - 1.0) + e, 0.02);
+  vec4 sum = vec4(0, 0, 0, 0);
+  float n = fract(52.983 * fract(dot(floor(q * vec2(1706.0, 960.0)), vec2(0.06711, 0.00584)))) - 0.5;      // hides the steps between the samples
+  for (int i = -3; i <= 3; i++) for (int j = -2; j <= 2; j++)
+    sum += textureLod(tx0, clamp(vec2(x + (float(i) + n) * r / 3.0, q.y + (float(j) + n) * r / 2.0), vec2(e, top), vec2(1.0 - e, 1.0 - top)) * part, 0.0)
+      * float((4 - abs(i)) * (3 - abs(j)));
+  sum /= 144.0;
+  return vec4(sum.rgb * (1.0 - 0.7 * smoothstep(0.0, m, d)), sum.a);
 }
 vec4 sample_stage(uint st, vec4 c) {
   float q = (c.w != 0.0) ? c.w : 1.0;
@@ -106,7 +125,8 @@ void alpha_test(float alpha) {
 
 void main() {
   if (use_rc == 0u) {
-    vec4 plain = v_color * texture(tx0, vec2(iceclear < 0.0 ? wide_u(v_tc[0].x) : v_tc[0].x, v_tc[0].y) * uvs[0].xy);
+    vec4 plain = v_color * (iceclear <= -2.0 ? wide_movie(v_tc[0].xy * uvs[0].xy)
+      : texture(tx0, vec2(iceclear < 0.0 ? wide_u(v_tc[0].x) : v_tc[0].x, v_tc[0].y) * uvs[0].xy));
     alpha_test(plain.a); fragColor=plain; return;
   }
   vec4 R[16];
@@ -117,9 +137,10 @@ void main() {
 
   // every sample taken unconditionally (gradients need uniform flow)
   tcs[0] = v_tc[0]; tcs[1] = v_tc[1]; tcs[2] = v_tc[2]; tcs[3] = v_tc[3];
-  if (iceclear < 0.0) tcs[0].x = wide_u(tcs[0].x);
+  if (iceclear < 0.0 && iceclear > -2.0) tcs[0].x = wide_u(tcs[0].x);
   if (NEEDS(0u)) smp[0] = texture(tx0, tcs[0].xy / ((tcs[0].w != 0.0) ? tcs[0].w : 1.0) * uvs[0].xy);
   else smp[0] = vec4(0, 0, 0, 0);
+  if (iceclear <= -2.0) smp[0] = wide_movie(tcs[0].xy * uvs[0].xy);
   if (NEEDS(1u)) smp[1] = texture(tx1, tcs[1].xy / ((tcs[1].w != 0.0) ? tcs[1].w : 1.0) * uvs[1].xy);
   else smp[1] = vec4(0, 0, 0, 0);
   if (NEEDS(2u)) smp[2] = texture(tx2, tcs[2].xy / ((tcs[2].w != 0.0) ? tcs[2].w : 1.0) * uvs[2].xy);

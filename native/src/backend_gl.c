@@ -97,9 +97,13 @@ static void fit_set(int vw,int vh)
     if(vw<320||vh<240||(fit_on&&fit_w==(unsigned)vw&&fit_h==(unsigned)vh))return;
     unsigned n=((unsigned)vh+479)/480;fit_new_w=(unsigned)vw;fit_new_h=(unsigned)vh;scale_want=n>5?5:n;
 }
+/* While the graphics thread (gl_thread.inc) replays a draw: what the executor had then. */
+static int gt_on;
+static struct {int on,in_ring;const Nv2aBatchExt *x;uint32_t format,sync;GLuint vs;float wide,clear;} rp;
+static unsigned passes_made;
 static void framebuffer_bind(GLuint id)
 {
-    if(bound_framebuffer!=id){glBindFramebuffer(GL_FRAMEBUFFER,id);bound_framebuffer=id;}
+    if(bound_framebuffer!=id){glBindFramebuffer(GL_FRAMEBUFFER,id);bound_framebuffer=id;passes_made++;}
 }
 static void resolve(Target *r)
 {
@@ -144,7 +148,8 @@ static const char *vs_source=
     "uniform vec2 surf; uniform float zscale,wide;\n"
     "out vec4 v_color,v_d1; out vec4 v_tc[4]; out float v_fog;\n"
     "void main(){ float w=p.w>1e-12?1.0/p.w:1.0;\n"
-    "gl_Position=vec4((p.xy/surf*2.0-1.0)*vec2(wide,1.0)*w,(clamp(p.z*zscale,0.0,1.0)*2.0-1.0)*w,w);\n"
+    "vec2 xy=p.xy/surf*2.0-1.0;xy.x=wide>3.0?xy.x*(wide-4.0)+5.0-wide:wide>1.5?xy.x*(wide-2.0)+wide-3.0:xy.x*wide;"   /* extras.h */
+    "gl_Position=vec4(xy*w,(clamp(p.z*zscale,0.0,1.0)*2.0-1.0)*w,w);\n"
     "v_color=color;v_d1=d1;v_tc[0]=tc0;v_tc[1]=tc1;v_tc[2]=tc2;v_tc[3]=tc3;v_fog=fog;}\n";
 
 #include "gl_rc_glsl.inc"
@@ -169,7 +174,8 @@ static ShaderProgram *make_program(const char *source,GLuint vs)
     for(unsigned i=0;i<23;i++)p->locations[i]=glGetUniformLocation(p->id,uniform_names[i]);
     for(int i=0;i<4;i++)glUniform1i(p->locations[11+i],i);
 #ifdef HITZ_GLES
-    if(vs!=vertex_shader)glUniform1i(glGetUniformLocation(p->id,"rbt"),7);   /* HITZ_RAW_UNIT, gl_gpu_vertex.inc */
+    if(vs!=vertex_shader){glUniform1i(glGetUniformLocation(p->id,"rbt"),7);   /* HITZ_RAW_UNIT, gl_gpu_vertex.inc */
+        GLuint b=glGetUniformBlockIndex(p->id,"Head");if(b!=GL_INVALID_INDEX)glUniformBlockBinding(p->id,b,0);}
 #endif
     return p;
 }
@@ -227,7 +233,7 @@ static void select_program(const Nv2aCombiner *rc,GLuint vs,const Nv2aRenderStat
 static void ov_settings_load(void);static void ov_settings_after_init(void);static int aniso_dirty;   /* JOJO item 14, gl_overlay.inc */
 static void prewarm_load(void);
 #ifdef HITZ_GLES
-static int vertex_index_mode(void);static uint8_t *es_ring_room(size_t n);
+static int vertex_index_mode(void);static uint8_t *es_ring_room(size_t n);static uint8_t *gt_room(size_t n);
 #endif
 static void init(void)
 {
@@ -298,7 +304,7 @@ static void init(void)
     hitz_linux_performance_init();atexit(hitz_linux_performance_shutdown);
     prewarm_load();
 #ifdef HITZ_GLES
-    {const char *v=getenv("RECOMP_GL_VERTEX_INPLACE");if(!v||atoi(v))nv2a_gpuvs_room=es_ring_room;
+    {const char *v=getenv("RECOMP_GL_VERTEX_INPLACE");if(!v||atoi(v))nv2a_gpuvs_room=gt_on?gt_room:es_ring_room;
      v=getenv("RECOMP_GL_VERTEX_STRIPS");nv2a_gpuvs_strips=vertex_index_mode()&&(!v||atoi(v));}
     {extern void hitz_android_place_threads(void);hitz_android_place_threads();}
 #endif
@@ -347,7 +353,7 @@ static Target *target_format(const Nv2aSurface *s,uint32_t format)
     fprintf(stderr,"[GL-RT] %08X %ux%u format=%u msaa=%d\n",r->va,r->w,r->h,format,r->ms?r->ms:1);
     return r;
 }
-static Target *target(const Nv2aSurface *s){return target_format(s,nv2a_pbx_surface_color_format());}
+static Target *target(const Nv2aSurface *s){return target_format(s,rp.on?rp.format:nv2a_pbx_surface_color_format());}
 static struct {uint32_t va,w,h;GLuint depth;} depths[32];
 static void bind_target(Target *r,uint32_t zeta)
 {
@@ -479,7 +485,7 @@ static GLuint texture(const Nv2aTexture *t)
     const unsigned char *raw=base&&span?(const unsigned char *)((uintptr_t)base+t->offset):NULL;
     uint64_t hash_start=frame_csv?SDL_GetPerformanceCounter():0,hash=0;int defer_hash=0;
     int changed=!e->valid,epoch=texture_epoch_mode();
-    uint32_t sync=epoch?nv2a_gpu_sync_count:0;
+    uint32_t sync=!epoch?0:rp.on?rp.sync:nv2a_gpu_sync_count;
     if(raw&&epoch==1&&!changed&&e->sync==sync){epoch_skips++;hash=e->hash;}
     else if(raw){
         /* Exact byte comparisons avoid serial hashing for resident textures.
@@ -599,10 +605,10 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
 {
     if(!b||!b->count)return;
     init();Target *r=target(s);if(!r)return;
-    const Nv2aRenderState *rs=b->state;const Nv2aBatchExt *x=nv2a_pbx_current();
+    const Nv2aRenderState *rs=b->state;const Nv2aBatchExt *x=rp.on?rp.x:nv2a_pbx_current();
     uint64_t draw_start=frame_csv?SDL_GetPerformanceCounter():0;
     const Nv2aGpuVs *gpu=x?x->gpu:NULL;
-    GLuint vs=gpu?gpu_vertex_shader(gpu):vertex_shader;
+    GLuint vs=!gpu?vertex_shader:rp.on?rp.vs:gpu_vertex_shader(gpu);
     if(!vs||(!gpu&&!b->vertices))fatal("unavailable vertex program");
     if(!gpu&&vertex_cap<b->count){Vertex *v=realloc(vertices,b->count*sizeof(*v));if(!v)fatal("vertices");vertices=v;vertex_cap=b->count;}
     for(uint32_t i=0;!gpu&&i<b->count;i++){
@@ -613,10 +619,10 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
         v->tc[0][0]=a->u;v->tc[0][1]=a->v;
         if(x&&x->ext){memcpy(v->d1,x->ext[i].d1,16);memcpy(v->tc,x->ext[i].tc,sizeof(v->tc));v->fog=x->ext[i].fog;}
     }
-    float clearness=nhl_wide_warp?nhl_wide_warp_value():nhl_ice_clear;
+    float clearness=rp.on?rp.clear:nhl_wide_warp?nhl_wide_warp_value():nhl_ice_clear;
     select_program(x?x->rc:NULL,vs,rs,clearness);glBindVertexArray(gpu?gpu_vao:vao);
     if(!gpu){glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,b->count*sizeof(Vertex),vertices,GL_STREAM_DRAW);}
-    uniform1f(U_CLEAR,clearness);uniform1f(U_WIDE,r->w==640&&r->h==480?nhl_wide_squeeze:1.f);
+    uniform1f(U_CLEAR,clearness);uniform1f(U_WIDE,r->w==640&&r->h==480?(rp.on?rp.wide:nhl_wide_squeeze):1.f);
     uniform2f(U_SURF,r->w,r->h);uniform1f(U_ZSCALE,rs->depth_max>1?1.f/rs->depth_max:1.f);
     uniform1ui(U_ATEST,rs->alpha_test_enable);uniform1ui(U_AFUNC,rs->alpha_func>=0x200?rs->alpha_func-0x200:rs->alpha_func);uniform1f(U_AREF,rs->alpha_ref);
     uniform1ui(U_USE_RC,x&&x->rc?1:0);
@@ -676,6 +682,8 @@ static void events(void)
         }
     }
 }
+/* With RECOMP_PERF_LOG: the GPU's own time for each picture and how many passes over a target it took. */
+#include "gl_gpu_time.inc"
 #include "gl_frame_profile.inc"
 static void flip(void)
 {
@@ -723,7 +731,7 @@ static void flip(void)
         }
         if(!ov_mode)ov_toast(w,h);   /* the chat pop-up */
         else if(!ov_paused){if(ov_mode==2&&ov_page)om_tick();ov_draw(w,h);}   /* online: the menu over the running game */
-        if(!ffw||(flips&7)==0){uint64_t s0=prof_on>0?prof_now():0;SDL_GL_SwapWindow(window);if(prof_on>0)prof_swap_ns+=prof_now()-s0;}
+        if(!ffw||(flips&7)==0){uint64_t s0=prof_on>0?prof_now():0;gpu_time_frame();SDL_GL_SwapWindow(window);if(prof_on>0)prof_swap_ns+=prof_now()-s0;}
         {static long at=-2;static int am;static char ob[512];if(at==-2){const char *o=getenv("RECOMP_OVERLAY_AT");at=-1;if(o){snprintf(ob,sizeof ob,"%s",o);char *sc=strchr(ob,';');if(sc)*sc=0;at=atol(ob);am=strstr(ob,"settings")?2:1;}}
          if(at>=0&&flips>=(uint64_t)at){at=-1;fprintf(stderr,"[GL-OVERLAY] hook %s\n",ob);ov_open(am);const char *o=ob;if(am==2&&strstr(o,"hires")){ov_sel=IT_HIRES;set_put(IT_HIRES,!s_hires);}
              if(am==2&&strstr(o,"scale")){ov_sel=IT_RES;set_put(IT_RES,s_scale_cfg>=2?0:1);}
@@ -783,8 +791,6 @@ static void flip(void)
     watch_skips=watch_skip_bytes=watch_fallbacks=0;
     watch_flip();
 }
-/* Every draw is submitted immediately; there is no deferred CPU batch to drain. */
-void nv2a_gpu_flush_pending(void){}
 static const Nv2aBackend backend={clear,draw,flip};
 extern void nv2a_blit_register(void (*fn)(uint32_t,uint32_t,uint32_t,uint32_t));
 static void blit(uint32_t src,uint32_t dst,uint32_t w,uint32_t h)
@@ -798,4 +804,13 @@ static void blit(uint32_t src,uint32_t dst,uint32_t w,uint32_t h)
     if(b->ms){glBindFramebuffer(GL_READ_FRAMEBUFFER,a->ms?a->msfbo:a->fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,b->msfbo);
         if(a->ms)glBlitFramebuffer(0,0,PXW(w),PXH(h),0,0,PXW(w),PXH(h),GL_COLOR_BUFFER_BIT,GL_NEAREST);b->dirty=0;}
 }
-void backend_gl_register(void){extern void (*nhl_gpu_idle)(void);nhl_gpu_idle=ov_net_idle;nv2a_backend_register(&backend);nv2a_blit_register(blit);}
+#include "gl_thread.inc"
+/* Without the graphics thread every draw is submitted at once. */
+void nv2a_gpu_flush_pending(void){if(gt_on)gt_drain();}
+extern int (*nv2a_gpu_defer_store)(volatile uint32_t *at,uint32_t value) __attribute__((weak));
+void backend_gl_register(void)
+{
+    extern void (*nhl_gpu_idle)(void);int own=gt_start();
+    if(own&&&nv2a_gpu_defer_store)nv2a_gpu_defer_store=gt_store;
+    nhl_gpu_idle=own?gt_idle:ov_net_idle;nv2a_backend_register(own?&gt_backend:&backend);nv2a_blit_register(own?gt_blit:blit);
+}

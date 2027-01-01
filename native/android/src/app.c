@@ -70,6 +70,29 @@ void hitz_android_place_threads(void)           /* from the drawing thread */
     fprintf(stderr, "[APP] %d cores, %d fast: game and drawing %s\n", n, fast, fast >= 2 ? "on the fast ones" : "anywhere");
 }
 
+int hitz_android_fast_cores(void)
+{
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF), fast = 0;
+    long low = 0;
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) { long v = core_speed(i); if (!v) return 0; if (!low || v < low) low = v; }
+    for (int i = 0; i < n; i++) fast += core_speed(i) > low;
+    return fast;
+}
+void hitz_android_place_self(void)              /* one more thread the two wait for: the same cores */
+{
+    int n = (int)sysconf(_SC_NPROCESSORS_CONF);
+    long low = 0;
+    cpu_set_t set;
+    if (getenv("RECOMP_FAST_CORES") && !atoi(getenv("RECOMP_FAST_CORES"))) return;
+    if (n > 64) n = 64;
+    for (int i = 0; i < n; i++) { long v = core_speed(i); if (!v) return; if (!low || v < low) low = v; }
+    CPU_ZERO(&set);
+    for (int i = 0; i < n; i++) if (core_speed(i) > low) CPU_SET(i, &set);
+    if (CPU_COUNT(&set) >= 2) sched_setaffinity(gettid(), sizeof set, &set);
+    setpriority(PRIO_PROCESS, (id_t)gettid(), -8);
+}
+
 void hitz_android_slow_cores(pthread_t t)       /* for helpers: the fast cores belong to the two threads above */
 {
     int n = (int)sysconf(_SC_NPROCESSORS_CONF), slow = 0;
@@ -125,6 +148,7 @@ void hitz_android_start(void)
 #endif
     setenv("RECOMP_GL_TEXTURE_INDEX", "1", 0);
     setenv("RECOMP_PB_KICK_EARLY", "1", 0);             /* the game goes on while its last commands are drawn */
+    setenv("RECOMP_GFX_THREAD", hitz_android_fast_cores() >= 4 ? "1" : "0", 0);   /* src/gl_thread.inc */
     setenv("RECOMP_GL_WORKERS", "3", 0);                /* helpers that compare large textures */
     setenv("RECOMP_GL_VERTEX_INDEXED", "1", 0);         /* points shared by triangles are worked out once */
     setenv("RECOMP_GL_FULLSCREEN", "1", 0);             /* hides the system's bars */
@@ -190,6 +214,13 @@ void hitz_android_restart(void)
     }
     tell("again");
     _exit(0);
+}
+
+JNIEXPORT jint JNICALL Java_org_nhlhitz2003_recomp_GameActivity_nativeMatch(JNIEnv *e, jclass c)
+{
+    extern int nhl_match_state(void);       /* nv2a_pb_exec.c */
+    (void)e; (void)c;
+    return nhl_match_state();
 }
 
 /* The controls on the screen are a controller of their own (GameActivity's TouchPad draws them and reports here). */

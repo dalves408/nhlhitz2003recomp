@@ -60,6 +60,14 @@ int nhl_prompts_style(int port)
         return s_pad[port];
     if (s >= 0)
         return s;
+    {   /* RecompLauncher names the controller plugged in: right from the first picture */
+        static int told = -2;
+        if (told == -2) {
+            const char *v = getenv("RECOMPLAUNCHER_PAD");
+            told = !v ? -1 : !strcmp(v, "playstation") ? NPS_PS5 : !strcmp(v, "xbox") ? NPS_XBOXONE : -1;
+        }
+        if (told >= 0) return told;
+    }
 #ifdef __ANDROID__
     return NPS_XBOX;                                        /* the buttons on the screen are named like the Xbox's */
 #else

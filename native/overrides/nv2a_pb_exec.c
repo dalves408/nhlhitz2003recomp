@@ -1009,6 +1009,7 @@ static int td_fast(const Nv2aTexture *tex, uint32_t *out)
     }
 }
 
+static int sample_tex(const Texture *t, uint32_t face_offset, uint32_t u, uint32_t v, uint32_t *argb);
 static int nv2a_decode_texture_slow(const Nv2aTexture *tex, uint32_t *argb_out);
 
 int nv2a_backend_decode_texture(const Nv2aTexture *tex, uint32_t *argb_out)
@@ -1067,29 +1068,28 @@ int nv2a_backend_decode_texture(const Nv2aTexture *tex, uint32_t *argb_out)
 
 static int nv2a_decode_texture_slow(const Nv2aTexture *tex, uint32_t *argb_out)
 {
-    Texture saved = s_gpu.texs[0];
+    Texture t = {0};                    /* its own: a back end may decode on another thread than the executor's */
     uint32_t x, y;
     int ok = 1;
 
-    s_gpu.texs[0].offset = tex->offset;
-    s_gpu.texs[0].width  = tex->width;
-    s_gpu.texs[0].height = tex->height;
-    s_gpu.texs[0].pitch  = tex->pitch;
-    s_gpu.texs[0].color  = tex->color;
-    s_gpu.texs[0].addr_u = 3;
-    s_gpu.texs[0].addr_v = 3;
-    s_gpu.texs[0].palette = 0;          /* ponytail: no palettised formats */
-    s_gpu.texs[0].levels = 1;
-    s_gpu.texs[0].filter = 0;
-    s_gpu.texs[0].cube   = 0;
-    s_gpu.texs[0].valid  = 1;
+    t.offset = tex->offset;
+    t.width  = tex->width;
+    t.height = tex->height;
+    t.pitch  = tex->pitch;
+    t.color  = tex->color;
+    t.addr_u = 3;
+    t.addr_v = 3;
+    t.palette = 0;          /* ponytail: no palettised formats */
+    t.levels = 1;
+    t.filter = 0;
+    t.cube   = 0;
+    t.valid  = 1;
     for (y = 0; y < tex->height && ok; y++)
         for (x = 0; x < tex->width; x++)
-            if (!sample_texture(x, y, &argb_out[(size_t)y * tex->width + x])) {
+            if (!sample_tex(&t, 0, x, y, &argb_out[(size_t)y * tex->width + x])) {
                 ok = 0;
                 break;
             }
-    s_gpu.texs[0] = saved;
     return ok;
 }
 
@@ -2317,9 +2317,10 @@ static void rc_sig_log(int textured, const Nv2aRenderState *rs)
 
 /* `textured`: the batch carried texture coordinates, so the bound texture is
  * part of it. */
-/* Widescreen (src/extras.h): the batch's width factor, 1 or NHL_WIDE_X. Flat pictures that make up a screen's
+/* Widescreen (src/extras.h): the batch's width factor, 1 or NHL_WIDE_X (+ 2 or + 4: kept at
+ * the left or right edge instead of about the middle). Flat pictures that make up a screen's
  * background reach the edges of the wide picture; what is on top keeps its shape. `v` is the batch's CPU vertices, or
- * NULL (the GPU transforms it). Sets nhl_wide_warp for the two kinds of background art. */
+ * NULL (the GPU transforms it). Sets nhl_wide_warp for background art and movies. */
 #include "../src/extras.h"
 static uint32_t s_wide_frame = 8;    /* pictures shown */
 /* Does a flat piece belong outside the picture? The menus keep panels and text waiting beyond the edge of the 4:3
@@ -2365,13 +2366,16 @@ static int wide_outside(float lo, float hi, float top, uint32_t n, float W)
     }
     return 1;
 }
+static uint32_t s_hud;              /* the picture in which a score panel, the first of them drawn, was last seen */
+/* 0 in the menus, 1 in a match, 2 in a match with its score panels on the screen (not paused, no replay) */
+int nhl_match_state(void) { return !nhl_wide_rink ? 0 : s_hud && s_wide_frame - s_hud <= 8u ? 2 : 1; }
 static float wide_squeeze(const Nv2aVertex *v, uint32_t n)
 {
     float lo = 1e9f, hi = -1e9f, top = 1e9f, bottom = -1e9f, w0 = 0, W = (float)s_gpu.clip_w, k;
     uint32_t i, tw = s_gpu.texs[0].width, th = s_gpu.texs[0].height, fmt = s_gpu.texs[0].color;
     nhl_wide_warp = 0;
-    if (!nhl_wide_now || s_gpu.clip_w != 640u * (s_gpu.aa_sx > 1 ? 2u : 1u)) return 1;
     if (!v) n = s_gpu.idx_count;
+    if ((!nhl_wide_now && !(nhl_wide_rink && n == 4 && tw == 64 && th == 32)) || s_gpu.clip_w != 640u * (s_gpu.aa_sx > 1 ? 2u : 1u)) return 1;
     if (n > (nhl_wide_rink ? 96u : 600u)) return NHL_WIDE_X;
     for (i = 0; i < n; i++) {
         float x, y, w;
@@ -2389,6 +2393,15 @@ static float wide_squeeze(const Nv2aVertex *v, uint32_t n)
         if (y > bottom) bottom = y;
     }
     k = W / 640.0f;
+    if (nhl_wide_rink) {        /* the score panels, the turbo meters and all beside them keep their place at the screen's edges */
+        if (n == 4 && tw == 64 && th == 32 && fmt == 0x0E && hi - lo > 110.0f * k && hi - lo < 135.0f * k
+            && top < 0.1f * (float)s_gpu.clip_h && (lo < 60.0f * k || hi > 580.0f * k)) s_hud = s_wide_frame;
+        if (!nhl_wide_now) return 1;
+        if (s_hud == s_wide_frame && hi - lo < 300.0f * k) {
+            if (lo + hi <= 420.0f * k) return NHL_WIDE_X + 2.0f;
+            if (lo + hi >= 860.0f * k) return NHL_WIDE_X + 4.0f;
+        }
+    }
     if (n <= 6 && lo <= 4.0f && hi >= W - 4.0f) {                /* as wide as the screen */
         if (tw == 512 && th == 512 && bottom - top > 0.9f * (float)s_gpu.clip_h) {
             if (fmt == 0x0E) { nhl_wide_warp = 1; return 1; }    /* the menus' blue art */
@@ -2397,6 +2410,12 @@ static float wide_squeeze(const Nv2aVertex *v, uint32_t n)
         /* a fade; the loading screen's flames; the finished screen itself, which the game fades into the rink */
         if (nhl_wide_rink || tw <= 16 || (tw == 512 && th == 128) || (tw == 640 && th == 480)) return 1;
         return NHL_WIDE_X;
+    }
+    /* a movie, which the game draws a little narrower than the screen */
+    if (n <= 6 && fmt == 0x25 && tw >= 512 && hi - lo > 0.9f * W && bottom - top > 0.9f * (float)s_gpu.clip_h) {
+        extern volatile LONG nhl_movie_boxed;               /* nhl_skip_intros.h */
+        nhl_wide_warp = nhl_movie_boxed ? 4 : 3;
+        return W / (hi - lo);
     }
     /* the menus' ice blocks and the ring before them: 300 wide, at the right edge or sliding in and out there */
     if (n <= 6 && !nhl_wide_rink && hi - lo > 296.0f * k && hi - lo < 304.0f * k && bottom - top > 0.9f * (float)s_gpu.clip_h
@@ -4578,6 +4597,8 @@ static void flip_hold_report(void)
  * lets the title change a texture the GPU was given only after one of these, so a back end that has compared a texture
  * once need not compare it again until the count moves (gl: RECOMP_GL_TEXTURE_EPOCH). */
 uint32_t nv2a_gpu_sync_count = 1;
+/* A back end that draws on a thread of its own may take a fence's release and write it when it gets there (1: taken). */
+int (*nv2a_gpu_defer_store)(volatile uint32_t *at, uint32_t value);
 
 void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
 {
@@ -4601,8 +4622,10 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
      * semaphore word; SET_SEMAPHORE_OFFSET is not added (in X-Men Legends it
      * held 0xFF000000 at times, which put the write outside guest memory). */
     if (subch == 0 && method == 0x1D70 && s_sem_va) {
-        nv2a_gpu_flush_pending();
         uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
+        if (nv2a_gpu_defer_store && nv2a_gpu_defer_store((volatile uint32_t *)(mem + s_sem_va), param))
+            return;
+        nv2a_gpu_flush_pending();
 #if defined(__aarch64__)
         __atomic_store_n((uint32_t *)(mem + s_sem_va), param, __ATOMIC_RELEASE);    /* after GET (nv2a_pb_scan.c) */
 #else

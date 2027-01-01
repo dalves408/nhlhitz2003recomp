@@ -38,18 +38,20 @@ int  nhl_pic_free(void);                            /* follows the window instea
  * and the sides fill with what a 4:3 picture cuts off. Flat pictures that make up a background are not squeezed and so reach the edges; two kinds of
  * background art are fitted to the wider picture by the pixel programs (nhl_wide_warp) so logos in them keep their
  * shape: 1 the menus' blue art (true shape at the left, where a logo is; the empty middle takes up the width),
- * 2 the wall of team logos and the loading screen (true shape, the plain edges continue to the sides). */
+ * 2 the wall of team logos and the loading screen (true shape, the plain edges continue to the sides),
+ * 3 a movie (true shape; the sides go on from its edges, soft and darker), 4 one with black bars above and below: as
+ * high as the screen. */
 extern volatile int nhl_wide_on;    /* the setting is a shape wider than 4:3 */
 extern float nhl_wide_k;            /* this frame's factor: 4:3 over the picture's shape */
 extern volatile int nhl_wide_now;   /* this frame is drawn that way */
 extern volatile int nhl_wide_rink;  /* a match is on, not a menu */
-extern float nhl_wide_squeeze;      /* set by the executor for the batch being drawn: its width factor */
+extern float nhl_wide_squeeze;      /* set by the executor for the batch being drawn: its width factor; + 2 or + 4: at the left or right edge */
 extern int nhl_wide_warp;
 void nhl_wide_frame(void);          /* the executor, after each flip */
 #define NHL_WIDE_X nhl_wide_k
-#define NHL_WIDE_ONLINE 0.75f       /* online nobody sees further than 16:9: what the games compare is cut there */
-/* for the pixel programs: warp 1 is -k, warp 2 is -1-k (k is below 1) */
-static inline float nhl_wide_warp_value(void) { return nhl_wide_warp == 1 ? -nhl_wide_k : -1.0f - nhl_wide_k; }
+#define NHL_WIDE_ONLINE 0.5625f     /* online the same for everybody, whatever their picture: wide enough for 21:9 */
+/* for the pixel programs: warp 1 is -k, warp 2 is -1-k, and so on (k is below 1) */
+static inline float nhl_wide_warp_value(void) { return 1.0f - (float)nhl_wide_warp - nhl_wide_k; }
 
 extern float nhl_ice_clear;         /* set by the executor too: how much clearer to draw this batch (the ice over its reflections) */
 #endif

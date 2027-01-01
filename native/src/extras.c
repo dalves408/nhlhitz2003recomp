@@ -143,8 +143,8 @@ void sub_00037210(void)
     uint32_t m = 0;
     int i;
     if (nhl_wide_now || netplay_on())
-        for (i = 0; i < 2; i++)                    /* the projection: w comes from the depth */
-            if (GF(at[i] + 0x3C) == 0.0f && GF(at[i] + 0x2C) != 0.0f) m = at[i];
+        for (i = 0; i < 2; i++)                    /* the projection: w comes from the depth (and the game leaves a 1 at the end) */
+            if (GF(at[i] + 0x2C) != 0.0f) m = at[i];
     if (!m) { nhl_orig_00037210(); return; }
     for (i = 0; i < 4; i++) { keep[i] = GF(m + 16 * i); GF(m + 16 * i) = keep[i] * (netplay_on() ? NHL_WIDE_ONLINE : NHL_WIDE_X); }
     nhl_orig_00037210();

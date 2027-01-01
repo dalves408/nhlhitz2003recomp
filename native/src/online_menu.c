@@ -118,7 +118,8 @@ static int buttons(int *b)
         if (s_role) b[n++] = B_FIND;
         b[n++] = B_ENTER;
 #ifdef _WIN32
-        if (s_fw == FW_CLOSED || s_fw == FW_BLOCKED) b[n++] = B_FIREWALL;
+        if ((s_fw == FW_CLOSED || s_fw == FW_BLOCKED) && !getenv("RECOMPLAUNCHER"))   /* it allows nothing that wants an administrator */
+            b[n++] = B_FIREWALL;
 #endif
     }
     if (lobby()) b[n++] = B_PHONE;

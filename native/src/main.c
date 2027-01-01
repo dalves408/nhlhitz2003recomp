@@ -455,6 +455,37 @@ static const char *netplay_pad_count(void)
     return last <= 1 ? "2" : last == 2 ? "2" : last == 3 ? "3" : "4";
 }
 
+#ifdef NHL_RELEASE
+/* nhl_hitz_2003.exe --prepare ...: nhl_import.exe with the same words, its output and its exit code. -1: a normal start. */
+static int setup_step(void)
+{
+    static WCHAR cmd[32768];
+    WCHAR exe[MAX_PATH], *slash;
+    const WCHAR *args = GetCommandLineW();
+    STARTUPINFOW si = { sizeof si };
+    PROCESS_INFORMATION pi;
+    DWORD n = GetModuleFileNameW(NULL, exe, MAX_PATH), code = 1;
+    HANDLE h[3];
+    int q = 0;
+    for (; *args && (q || (*args != L' ' && *args != L'\t')); args++) if (*args == L'"') q = !q;   /* past our own name */
+    while (*args == L' ' || *args == L'\t') args++;
+    if (wcsncmp(args, L"--prepare", 9) || (args[9] && args[9] != L' ')) return -1;
+    if (!n || n >= MAX_PATH || !(slash = wcsrchr(exe, L'\\')) || slash + 1 - exe + 15 > MAX_PATH) return 1;
+    wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - exe), L"nhl_import.exe");
+    if (swprintf_s(cmd, 32768, L"\"%s\" %s", exe, args) < 0) return 1;
+    h[0] = si.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
+    h[1] = si.hStdOutput = GetStdHandle(STD_OUTPUT_HANDLE);
+    h[2] = si.hStdError = GetStdHandle(STD_ERROR_HANDLE);
+    for (n = 0; n < 3; n++) if (h[n] && h[n] != INVALID_HANDLE_VALUE) SetHandleInformation(h[n], HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+    si.dwFlags = STARTF_USESTDHANDLES;
+    if (!CreateProcessW(exe, cmd, NULL, NULL, TRUE, CREATE_NO_WINDOW, NULL, NULL, &si, &pi)) return 1;
+    WaitForSingleObject(pi.hProcess, INFINITE);
+    GetExitCodeProcess(pi.hProcess, &code);
+    CloseHandle(pi.hThread); CloseHandle(pi.hProcess);
+    return (int)code;
+}
+#endif
+
 /* ── WinMain ───────────────────────────────────────────────── */
 
 int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
@@ -469,6 +500,10 @@ int WINAPI WinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance,
     (void)nCmdShow;
 
 #ifdef NHL_RELEASE
+    {   /* RecompLauncher's setup step is this program too: --prepare goes to nhl_import.exe beside it */
+        int code = setup_step();
+        if (code >= 0) return code;
+    }
     if(!player_init()){
         MessageBoxA(NULL,"The game could not open its installation or your local data folder.","NHL Hitz 20-03",MB_ICONERROR);
         return 1;

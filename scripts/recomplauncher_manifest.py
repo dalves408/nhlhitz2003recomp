@@ -69,7 +69,7 @@ def manifest(platform):
                     'check': {'file': 'default.xbe', 'xdvdfs': 'default.xbe'}}],
         'start': {'program': ['NHLHitz2003.AppImage' if linux else 'nhl_hitz_2003.exe'],
                   'args': ['--play'] if linux else [], 'opens': 'game'},
-        'prepare': {'program': ['NHLHitz2003.AppImage' if linux else 'nhl_import.exe'],
+        'prepare': {'program': ['NHLHitz2003.AppImage' if linux else 'nhl_hitz_2003.exe'],
                     'args': ['--prepare', '--game={input:game}'] + ([] if linux else [game_files]),
                     'label': 'Verify and import NHL Hitz 20-03 game files',
                     'done': [game_files + '/default.xbe'], 'keeps_copy': True},
@@ -77,9 +77,12 @@ def manifest(platform):
                     'new': {key: value for option in settings for key, value in option['defaults'].items()}}],
         'settings': settings,
         'saves': [data + '/SaveData'],
+        'android_saves_shared': True,      # the Android app's save door (native/android) offers the same one folder
         'folders': {'game': [{'path': game_files}], 'logs': [{'path': data + '/logs'}]},
         'system': {'linux': {'glibc': '2.35', 'graphics': {'opengl': '3.3'}},
-                   'windows': {'version': '10', 'graphics': {'d3d11': '11'}}},
+                   'windows': {'version': '10', 'graphics': {'d3d11': '11'}},
+                   # as the README says
+                   'minimum': {'cpu': '64-bit (x86-64)', 'storage': 'About 2 GB, and about 3 GB more for the hi-res textures'}},
         'actions': [{'id': 'logs', 'label': 'Open Logs Folder', 'open': 'logs'}],
         'looks': {'graphics': 'opengl' if linux else 'd3d11', 'lines': 480},
     }

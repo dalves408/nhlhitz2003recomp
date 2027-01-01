@@ -18,6 +18,7 @@ public class GameActivity extends SDLActivity {
     private WifiManager.MulticastLock mMulticast;
     private TouchPad mPad;
 
+    static native int nativeMatch();
     static native void nativeTouch(boolean on, int buttons, float lx, float ly, float lt, float rt);
 
     @Override
@@ -75,11 +76,11 @@ public class GameActivity extends SDLActivity {
         getWindow().setAttributes(lp);
     }
 
-    /* A connected controller takes the controls off the screen; a touch brings them back. */
+    /* A connected controller takes the controls off the screen; a touch then shows the settings' gear for a while. */
     private void padUsed(int source, int device) {
         InputDevice d = InputDevice.getDevice(device);
         if (mPad != null && d != null && !d.isVirtual() && (source & InputDevice.SOURCE_GAMEPAD) == InputDevice.SOURCE_GAMEPAD)
-            mPad.show(false);
+            mPad.controller(device);
     }
 
     @Override
@@ -93,6 +94,12 @@ public class GameActivity extends SDLActivity {
         if ((e.getSource() & InputDevice.SOURCE_JOYSTICK) == InputDevice.SOURCE_JOYSTICK
                 && (Math.abs(e.getX()) > 0.5f || Math.abs(e.getY()) > 0.5f)) padUsed(InputDevice.SOURCE_GAMEPAD, e.getDeviceId());
         return super.dispatchGenericMotionEvent(e);
+    }
+
+    /* The settings open and close as with the device's Back button. */
+    static void settings() {
+        onNativeKeyDown(KeyEvent.KEYCODE_BACK);
+        onNativeKeyUp(KeyEvent.KEYCODE_BACK);
     }
 
     /* native: this app again, once this process has ended (it ends itself) */

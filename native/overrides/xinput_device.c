@@ -111,6 +111,15 @@ void xbox_InputInit(void)
     ensure_init();
 }
 
+/* SDL reads the pads whatever is in front (see set_sdl_hints), so another program in front gets them to itself here. */
+static int in_front(void)
+{
+    DWORD pid = 0;
+    HWND w = GetForegroundWindow();
+    if (w) GetWindowThreadProcessId(w, &pid);
+    return pid == GetCurrentProcessId();
+}
+
 /* The SDL pad on `dwPort`. 1 when a pad answered. */
 static int pad_read(DWORD dwPort, XBOX_INPUT_STATE *pState)
 {
@@ -130,6 +139,10 @@ static int pad_read(DWORD dwPort, XBOX_INPUT_STATE *pState)
         ok = sdlpad_get(dwPort, pState);
     }
     LeaveCriticalSection(&g_lock);
+    if (ok && !in_front()) {        /* nothing held; another number, so that the input layer sees the release */
+        memset(&pState->Gamepad, 0, sizeof pState->Gamepad);
+        pState->dwPacketNumber ^= 0x80000000u;
+    }
     return ok;
 }
 

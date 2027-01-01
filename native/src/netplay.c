@@ -188,7 +188,7 @@ static uint64_t get64(const uint8_t *p) { uint64_t v; memcpy(&v, p, 8); return v
  * size, not a hash of the executable (which differs between the two). */
 static uint64_t np_build_id(void)
 {
-    const char *id = "NHL Hitz 20-03 netplay 2";   /* 2: the wider camera planes (extras.c) */
+    const char *id = "NHL Hitz 20-03 netplay 3";   /* 3: the wider camera planes (extras.c) */
     uint64_t h = 0xcbf29ce484222325ull;
     for (; *id; id++) h = (h ^ (uint8_t)*id) * 0x100000001b3ull;
     return h;

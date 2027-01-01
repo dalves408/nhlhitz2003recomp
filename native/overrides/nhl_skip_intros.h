@@ -17,6 +17,7 @@
 
 extern volatile int nhl_ex[];            /* src/extras.h; [0] is EX_SKIP_INTROS */
 volatile LONG nhl_menu_opened;           /* the main menu has opened its background movie (netplay.c) */
+volatile LONG nhl_movie_boxed;           /* the movie opened last has black bars above and below (extras.h, nhl_wide_warp 4) */
 static int nhl_skip_intros_on(void)
 {
     static int on = -1;
@@ -39,6 +40,8 @@ static int nhl_skip_intro_movie(const char *path, unsigned len)
         for (k = 0; k < sizeof bg - 1 && tolower((unsigned char)path[len - (sizeof bg - 1) + k]) == bg[k]; k++) ;
         if (k == sizeof bg - 1) InterlockedExchange(&nhl_menu_opened, 1);
     }
+    if (path && len > 4 && path[len - 1] == 'i' && path[len - 4] == '.')
+        InterlockedExchange(&nhl_movie_boxed, len >= 12 && tolower((unsigned char)path[len - 12]) == 'b' && tolower((unsigned char)path[len - 11]) == 'l');
     if (!path || !nhl_skip_intros_on()) return 0;
     for (i = 0; i < sizeof movies / sizeof movies[0]; i++) {
         unsigned m = (unsigned)strlen(movies[i]);

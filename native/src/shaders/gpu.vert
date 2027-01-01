@@ -4,6 +4,9 @@
 uniform usamplerBuffer rbt;
 uniform uint rbase;
 #define RB(i) texelFetch(rbt,int(rbase+((i)>>2u)))[(i)&3u]
+// The block's head (constants, attribute descriptors, immediate values) comes as a uniform block: a phone's GPU reads
+// those far faster than a texture, and every vertex reads dozens.
+layout(std140) uniform Head { uvec4 hd[224]; };
 #else
 layout(std430,binding=0) readonly buffer Raw { uint rb[]; };
 #define RB(i) rb[i]
@@ -21,10 +24,8 @@ uint ld8(uint a){return (RB(a>>2u)>>((a&3u)*8u))&255u;}
 uint ld16(uint a){return ld8(a)|(ld8(a+1u)<<8);}
 uint ld32(uint a){if((a&3u)==0u)return RB(a>>2u);return ld16(a)|(ld16(a+2u)<<16);}
 #ifdef HITZ_GLES
-// Everything load4() reads starts a row of the buffer texture: one read, where four words would be sixteen lookups
-// for the phone's compiler to unroll.
 uvec4 row4(uint i){return texelFetch(rbt,int(rbase+i));}
-uvec4 load4(uint a){return row4(a>>4u);}
+uvec4 load4(uint a){return hd[a>>4u];}   // only ever asked for the head
 #else
 uvec4 load4(uint a){return uvec4(ld32(a),ld32(a+4u),ld32(a+8u),ld32(a+12u));}
 #endif
@@ -101,7 +102,9 @@ void main(){
     if(floatBitsToUint(P.w)==0u)P.w=1.0;
     P.xy*=gaa;
     raw_position=P;
-    precise vec2 xy=(P.xy/surf*2.0-1.0)*vec2(wide,1.0)*P.w;
+    precise vec2 xy0=P.xy/surf*2.0-1.0;
+    precise vec2 xy=(wide>1.5?vec2(wide>3.0?xy0.x*(wide-4.0)+5.0-wide:xy0.x*(wide-2.0)+wide-3.0,xy0.y)   /* extras.h: kept at the right or left edge */
+        :xy0*vec2(wide,1.0))*P.w;
     precise float z=(min(P.z*zscale,1.0)*2.0-1.0)*P.w;
     gl_Position=vec4(xy,z,P.w);
     v_color=saturate(O[3]);v_d1=saturate(O[4]);

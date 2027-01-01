@@ -158,21 +158,26 @@ static GLuint gpu_vertex_shader(const Nv2aGpuVs *e)
     fprintf(stderr,"[GL-GPUVS] shader=%u fixed=%u slots=%u\n",vertex_program_count,e->fixed_function,e->nslots);
     return vs;
 }
-int nv2a_gpuvs_probe(const Nv2aGpuVs *e){return gpu_vertex_shader(e)!=0;}
+static GLuint gt_shader(const Nv2aGpuVs *e);
+int nv2a_gpuvs_probe(const Nv2aGpuVs *e){return (gt_on?gt_shader(e):gpu_vertex_shader(e))!=0;}
 
 #ifdef HITZ_GLES
 /* Many phones' vertex shaders have no storage buffers, but every ES 3.2 one reads buffer textures. One fixed ring:
  * new storage for every draw leaves thousands of blocks for the driver to hold on to. A chunk is what one buffer
  * texture may cover (1 MB on some phones); `rbase` is where in the chunk this draw's data starts. */
-#define ES_RING_BYTES (16u<<20)
+#define ES_RING_BYTES (32u<<20)
 static struct {
     GLuint buffer,tex[32];GLsync fence[32];unsigned char *mapped;size_t chunk_bytes,used;unsigned chunk,chunks,bound;
 } es_ring;
+static size_t es_ring_align=16;
+/* What a block takes of the ring: and the row after, words() reads two; the next one starts where a uniform block may. */
+static size_t es_ring_size(size_t n){return (n+16+es_ring_align-1)&~(es_ring_align-1);}
 static void es_ring_init(void)
 {
+    {GLint a=0;glGetIntegerv(GL_UNIFORM_BUFFER_OFFSET_ALIGNMENT,&a);while(es_ring_align<(size_t)a)es_ring_align*=2;}
     GLint texels=0;glGetIntegerv(GL_MAX_TEXTURE_BUFFER_SIZE,&texels);
     size_t chunk=2u<<20;while(chunk>(size_t)texels*16&&chunk>(512u<<10))chunk>>=1;
-    es_ring.chunk_bytes=chunk;es_ring.chunks=(unsigned)(ES_RING_BYTES/chunk);es_ring.bound=~0u;
+    es_ring.chunk_bytes=chunk;es_ring.chunks=(unsigned)(ES_RING_BYTES/chunk);if(es_ring.chunks>32)es_ring.chunks=32;es_ring.bound=~0u;
     glGenBuffers(1,&es_ring.buffer);glBindBuffer(GL_TEXTURE_BUFFER,es_ring.buffer);
     es_ring.mapped=hitz_es_ring_storage(GL_TEXTURE_BUFFER,ES_RING_BYTES);
     glGenTextures((GLsizei)es_ring.chunks,es_ring.tex);glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);
@@ -200,24 +205,33 @@ static void es_ring_next(void)
  * memory can be uncached for the processor. */
 static uint8_t *es_ring_room(size_t n)
 {
-    size_t bytes=(n+31)&~(size_t)15;
     if(!es_ring.buffer)es_ring_init();
+    size_t bytes=es_ring_size(n);
     if(!es_ring.mapped||bytes>es_ring.chunk_bytes)return NULL;
     if(es_ring.used+bytes>es_ring.chunk_bytes)es_ring_next();
     return es_ring.mapped+es_ring.chunk*es_ring.chunk_bytes+es_ring.used;
 }
 static GLuint es_vertex_upload(const Nv2aGpuVs *e,GLintptr *offset)
 {
-    size_t bytes=((size_t)e->block_bytes+31)&~(size_t)15;       /* and the row after: words() reads two */
     if(!es_ring.buffer)es_ring_init();
-    if(bytes>es_ring.chunk_bytes){                      /* does not fit a chunk: its own storage, as an exception */
+    size_t bytes=es_ring_size(e->block_bytes);
+    if(rp.on&&rp.in_ring){                              /* the executor has moved on: where it is comes from the block */
+        size_t at=(size_t)(e->block-es_ring.mapped);unsigned chunk=(unsigned)(at/es_ring.chunk_bytes);
+        glBindBuffer(GL_TEXTURE_BUFFER,es_ring.buffer);
+        if(es_ring.bound!=chunk){glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);glBindTexture(GL_TEXTURE_BUFFER,es_ring.tex[chunk]);
+            glActiveTexture(GL_TEXTURE0);es_ring.bound=chunk;}
+        uniform1ui(U_RBASE,(GLuint)((at-chunk*es_ring.chunk_bytes)/16));*offset=(GLintptr)at;
+        glBindBufferRange(GL_UNIFORM_BUFFER,0,es_ring.buffer,*offset,GVS_OFF_IDX);return es_ring.buffer;
+    }
+    if(rp.on||bytes>es_ring.chunk_bytes){                      /* does not fit a chunk: its own storage, as an exception */
         static GLuint tbo;
         if(!raw_buffer){glGenBuffers(1,&raw_buffer);glGenTextures(1,&tbo);}
         glBindBuffer(GL_TEXTURE_BUFFER,raw_buffer);glBufferData(GL_TEXTURE_BUFFER,bytes,NULL,GL_STREAM_DRAW);
         glBufferSubData(GL_TEXTURE_BUFFER,0,e->block_bytes,e->block);
         glActiveTexture(GL_TEXTURE0+HITZ_RAW_UNIT);glBindTexture(GL_TEXTURE_BUFFER,tbo);
         glTexBuffer(GL_TEXTURE_BUFFER,GL_RGBA32UI,raw_buffer);glActiveTexture(GL_TEXTURE0);
-        es_ring.bound=~0u;uniform1ui(U_RBASE,0);*offset=0;return raw_buffer;
+        es_ring.bound=~0u;uniform1ui(U_RBASE,0);*offset=0;
+        glBindBufferRange(GL_UNIFORM_BUFFER,0,raw_buffer,0,GVS_OFF_IDX);return raw_buffer;
     }
     if(es_ring.used+bytes>es_ring.chunk_bytes&&!(es_ring.mapped&&e->block==es_ring.mapped+es_ring.chunk*es_ring.chunk_bytes+es_ring.used))es_ring_next();
     size_t at=es_ring.chunk*es_ring.chunk_bytes+es_ring.used;
@@ -235,7 +249,8 @@ static GLuint es_vertex_upload(const Nv2aGpuVs *e,GLintptr *offset)
         glActiveTexture(GL_TEXTURE0);es_ring.bound=es_ring.chunk;
     }
     uniform1ui(U_RBASE,(GLuint)(es_ring.used/16));
-    es_ring.used+=bytes;*offset=(GLintptr)at;return es_ring.buffer;
+    es_ring.used+=bytes;*offset=(GLintptr)at;
+    glBindBufferRange(GL_UNIFORM_BUFFER,0,es_ring.buffer,*offset,GVS_OFF_IDX);return es_ring.buffer;
 }
 #endif
 
