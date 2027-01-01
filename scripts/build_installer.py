@@ -84,6 +84,8 @@ def main():
                 package.write(build / 'Release' / name, name)
             if (build / 'Release' / 'SDL3.dll').exists():   # non-Xbox controllers (64-bit build with NHL_SDL3)
                 package.write(build / 'Release' / 'SDL3.dll', 'SDL3.dll')
+            for picture in sorted((ROOT / 'native/borders').iterdir()):     # the pictures around the game's, and how to make one
+                package.write(picture, 'borders/' + picture.name)
             for source, name in LICENSE_FILES:
                 package.write(ROOT / source, 'LICENSES/' + name)
             package.writestr('recomplauncher.json', json.dumps(manifest('windows'), indent=2) + '\n')

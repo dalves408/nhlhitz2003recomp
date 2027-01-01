@@ -133,7 +133,46 @@ static void poly(HDC dc, const POINT *p, int n, COLORREF fillc, COLORREF edge, i
 typedef struct { int id, w, h, tried; HBITMAP bm; } Art;
 static Art s_art[4] = { { HZ_ART_BACK }, { HZ_ART_WORDMARK }, { HZ_ART_PUCK } };
 
-/* The RCDATA PNG decoded to a premultiplied 32-bit DIB through WIC. */
+uint32_t *hz_res_pixels(int id, int premultiplied, int *pw, int *ph)
+{
+    HRSRC rs = FindResourceA(NULL, MAKEINTRESOURCEA(id), (LPCSTR)RT_RCDATA);
+    HGLOBAL rh = rs ? LoadResource(NULL, rs) : NULL;
+    const void *data = rh ? LockResource(rh) : NULL;
+    DWORD size = rs ? SizeofResource(NULL, rs) : 0;
+    IWICImagingFactory *fac = NULL;
+    IWICStream *st = NULL;
+    IWICBitmapDecoder *dec = NULL;
+    IWICBitmapFrameDecode *fr = NULL;
+    IWICFormatConverter *cv = NULL;
+    uint32_t *px = NULL;
+    if (!data || !size) return NULL;
+    CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);     /* fine if already initialised */
+    if (SUCCEEDED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
+                                   &IID_IWICImagingFactory, (void **)&fac))
+        && SUCCEEDED(IWICImagingFactory_CreateStream(fac, &st))
+        && SUCCEEDED(IWICStream_InitializeFromMemory(st, (BYTE *)data, size))
+        && SUCCEEDED(IWICImagingFactory_CreateDecoderFromStream(fac, (IStream *)st, NULL,
+                                                                WICDecodeMetadataCacheOnDemand, &dec))
+        && SUCCEEDED(IWICBitmapDecoder_GetFrame(dec, 0, &fr))
+        && SUCCEEDED(IWICImagingFactory_CreateFormatConverter(fac, &cv))
+        && SUCCEEDED(IWICFormatConverter_Initialize(cv, (IWICBitmapSource *)fr,
+                                                    premultiplied ? &GUID_WICPixelFormat32bppPBGRA : &GUID_WICPixelFormat32bppBGRA,
+                                                    WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom))) {
+        UINT w = 0, h = 0;
+        IWICFormatConverter_GetSize(cv, &w, &h);
+        if (w && h && w <= 8192 && h <= 8192) px = (uint32_t *)malloc((size_t)w * h * 4);
+        if (px && FAILED(IWICFormatConverter_CopyPixels(cv, NULL, w * 4, w * h * 4, (BYTE *)px))) { free(px); px = NULL; }
+        *pw = (int)w; *ph = (int)h;
+    }
+    if (cv) IWICFormatConverter_Release(cv);
+    if (fr) IWICBitmapFrameDecode_Release(fr);
+    if (dec) IWICBitmapDecoder_Release(dec);
+    if (st) IWICStream_Release(st);
+    if (fac) IWICImagingFactory_Release(fac);
+    return px;
+}
+
+/* A picture as a 32-bit DIB for AlphaBlend. */
 static Art *art(int id)
 {
     Art *a = NULL;
@@ -141,48 +180,20 @@ static Art *art(int id)
     for (i = 0; i < 3; i++) if (s_art[i].id == id) a = &s_art[i];
     if (!a) return NULL;
     if (!a->tried) {
-        HRSRC rs = FindResourceA(NULL, MAKEINTRESOURCEA(id), (LPCSTR)RT_RCDATA);
-        HGLOBAL rh = rs ? LoadResource(NULL, rs) : NULL;
-        const void *data = rh ? LockResource(rh) : NULL;
-        DWORD size = rs ? SizeofResource(NULL, rs) : 0;
-        IWICImagingFactory *fac = NULL;
-        IWICStream *st = NULL;
-        IWICBitmapDecoder *dec = NULL;
-        IWICBitmapFrameDecode *fr = NULL;
-        IWICFormatConverter *cv = NULL;
+        int w = 0, h = 0;
+        uint32_t *px = hz_res_pixels(id, 1, &w, &h);
         a->tried = 1;
-        if (!data || !size) return a;
-        CoInitializeEx(NULL, COINIT_APARTMENTTHREADED);     /* fine if already initialised */
-        if (SUCCEEDED(CoCreateInstance(&CLSID_WICImagingFactory, NULL, CLSCTX_INPROC_SERVER,
-                                       &IID_IWICImagingFactory, (void **)&fac))
-            && SUCCEEDED(IWICImagingFactory_CreateStream(fac, &st))
-            && SUCCEEDED(IWICStream_InitializeFromMemory(st, (BYTE *)data, size))
-            && SUCCEEDED(IWICImagingFactory_CreateDecoderFromStream(fac, (IStream *)st, NULL,
-                                                                    WICDecodeMetadataCacheOnDemand, &dec))
-            && SUCCEEDED(IWICBitmapDecoder_GetFrame(dec, 0, &fr))
-            && SUCCEEDED(IWICImagingFactory_CreateFormatConverter(fac, &cv))
-            && SUCCEEDED(IWICFormatConverter_Initialize(cv, (IWICBitmapSource *)fr, &GUID_WICPixelFormat32bppPBGRA,
-                                                        WICBitmapDitherTypeNone, NULL, 0, WICBitmapPaletteTypeCustom))) {
-            UINT w = 0, h = 0;
+        if (px) {
             BITMAPINFO bi;
             void *bits = NULL;
-            IWICFormatConverter_GetSize(cv, &w, &h);
             memset(&bi, 0, sizeof bi);
             bi.bmiHeader.biSize = sizeof bi.bmiHeader;
-            bi.bmiHeader.biWidth = (LONG)w; bi.bmiHeader.biHeight = -(LONG)h;
+            bi.bmiHeader.biWidth = w; bi.bmiHeader.biHeight = -h;
             bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
             a->bm = CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0);
-            if (a->bm && bits && SUCCEEDED(IWICFormatConverter_CopyPixels(cv, NULL, w * 4, w * h * 4, (BYTE *)bits))) {
-                a->w = (int)w; a->h = (int)h;
-            } else if (a->bm) {
-                DeleteObject(a->bm); a->bm = NULL;
-            }
+            if (a->bm && bits) { memcpy(bits, px, (size_t)w * h * 4); a->w = w; a->h = h; }
+            free(px);
         }
-        if (cv) IWICFormatConverter_Release(cv);
-        if (fr) IWICBitmapFrameDecode_Release(fr);
-        if (dec) IWICBitmapDecoder_Release(dec);
-        if (st) IWICStream_Release(st);
-        if (fac) IWICImagingFactory_Release(fac);
     }
     return a;
 }

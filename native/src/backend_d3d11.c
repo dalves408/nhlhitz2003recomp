@@ -45,6 +45,8 @@
 #include "nv2a_surface_formats.h"
 #include "d3d/d3d8_swizzle.h"
 #include "extras.h"            /* widescreen and the F1 menu EXTRAS tab */
+#include "borders.h"
+#include "prompts.h"
 #include "shader_cache_format.h"
 #ifdef XRDBG
 #include "hitz_debug_banner.h"
@@ -235,18 +237,16 @@ static int s_set_active, s_set_sel, s_set_armed;
 extern volatile int nhl_input_block;           /* usb_gamepad.c override: the game sees neutral pads */
 static int s_pad_valid, s_unblock_wait;   /* controller 1 driving the overlay / waiting for its buttons to be released */
 static DWORD s_unblock_t;
-static RECT s_set_row[11];
+#define SET_ITEMS 13
+static RECT s_set_row[SET_ITEMS];
 static int s_ztex_flush;          /* zeta_as_texture: drop its cached copies */
 static void rt_reset_all(void);
 static int s_msaa = 1;            /* developers only (RECOMP_D3D11_MSAA): 1 (off), 2, 4, 8 samples; */
 static int s_msaa_applied = 1;    /*   players get SMAA Ultra (smaa_d3d11.inc) from F1/config.exe */
 static int s_smaa;                /* F1 "SMAA Ultra" On/Off (settings.ini [display] smaa) */
-static int s_stretch;             /* F1 "Picture" = Stretched: fill the window whatever its shape */
 static int s_sharpen;             /* F1 "Sharpening": 0 off, 1..3 */
 static float s_wsqueeze = 1;           /* graphics thread: nhl_wide_squeeze and nhl_ice_clear of the draw being replayed */
 static float s_wclear;
-static int pic_w(int ch) { return nhl_wide_now ? (ch * 16 + 4) / 9 : (ch * 4 + 1) / 3; }   /* the picture's shape */
-static int pic_h(int cw) { return nhl_wide_now ? (cw * 9 + 8) / 16 : (cw * 3 + 2) / 4; }
 static int s_fpsi;                /* F1 "Frame Rate": index into SET_FPS_HZ */
 static int s_present_override = -1;
 static int s_hires = 1;           /* F1 "Hi-res textures" (settings.ini [textures] enabled) */
@@ -276,8 +276,7 @@ static int msaa_effective(void)
     return cache[want];
 }
 
-#define SET_ITEMS 11
-enum { IT_RES, IT_FS, IT_STRETCH, IT_VSYNC, IT_FPS, IT_AA, IT_SHARP, IT_ANISO, IT_HIRES, IT_CLOSE, IT_QUIT };
+enum { IT_RES, IT_FS, IT_PIC, IT_BORDER, IT_PROMPTS, IT_VSYNC, IT_FPS, IT_AA, IT_SHARP, IT_ANISO, IT_HIRES, IT_CLOSE, IT_QUIT };
 
 static int cfg_path(char *out, size_t n)
 {
@@ -323,6 +322,17 @@ static void video_log_state(const char *event);
 #define DEFAULT_HIRES 1
 #endif
 
+/* The icons' art (prompts.c) is in the program itself. */
+static uint32_t *prompts_load(const char *name, int *w, int *h)
+{
+    static const char *const file[] = { "buttons.png", "keys.png", "pad_keyboard.png", "pad_xbox360.png", "pad_xboxone.png",
+        "pad_ps4.png", "pad_ps5.png", "pad_switchpro.png", "pad_joycon.png" };
+    int i;
+    for (i = 0; i < 9; i++)
+        if (!strcmp(file[i], name)) return hz_res_pixels(211 + i, 0, w, h);
+    return NULL;
+}
+
 static void settings_load(void)
 {
     const char *e = getenv("RECOMP_D3D11_SCALE");
@@ -336,11 +346,18 @@ static void settings_load(void)
     /* SMAA Ultra: smaa=0/1; an older settings file with MSAA on (msaa=2..8) starts with it on */
     s_smaa = cfg_get("smaa", cfg_get("msaa", 1) > 1) != 0;
     if (getenv("RECOMP_SMAA")) s_smaa = atoi(getenv("RECOMP_SMAA")) != 0;
-    {   /* picture: 0 4:3, 1 widescreen, 2 stretched; an older file has stretch=1 */
-        int pic = cfg_get("picture", cfg_get("stretch", 0) ? 2 : 0);
-        s_stretch = pic == 2;
-        nhl_ex_load(cfg_get_s);
-        if (!nhl_wide_on) nhl_wide_on = pic == 1;
+    nhl_ex_load(cfg_get_s);
+    nhl_pic_load(cfg_get_s, PIC_4_3);
+    nhl_prompts_set(getenv("RECOMP_PROMPTS") ? atoi(getenv("RECOMP_PROMPTS")) : cfg_get("prompts", 0));
+    nhl_prompts_init(prompts_load);
+    {   /* borders: the folder beside the game; RECOMP_BORDERS: another one (developers) */
+        char dir[MAX_PATH], ini[MAX_PATH], *sl;
+        GetModuleFileNameA(NULL, dir, sizeof dir);
+        if ((sl = strrchr(dir, '\\')) != NULL) *sl = 0;
+        strncat(dir, "\\borders", sizeof dir - strlen(dir) - 1);
+        if (getenv("RECOMP_BORDERS")) snprintf(dir, sizeof dir, "%s", getenv("RECOMP_BORDERS"));
+        if (cfg_path(ini, sizeof ini)) nhl_border_init(dir, NULL, ini);
+        fprintf(stderr, "[VIDEO] borders: %d, in use: %s\n", nhl_border_count() - 1, nhl_border_name(nhl_border));
     }
     s_sharpen = clampi(cfg_get("sharpen", 0), 0, 3);
     if (getenv("RECOMP_SHARPEN")) s_sharpen = clampi(atoi(getenv("RECOMP_SHARPEN")), 0, 3);
@@ -377,13 +394,12 @@ static void settings_load(void)
 }
 
 static const char *const SET_LABEL[SET_ITEMS] = {
-    "Render Scale", "Fullscreen", "Picture", "VSync", "Frame Rate", "SMAA Ultra", "Sharpening", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
+    "Render Scale", "Fullscreen", "Picture", "Border", "Button icons", "VSync", "Frame Rate", "SMAA Ultra", "Sharpening", "Anisotropic filter", "Hi-res textures", "Close menu", "Quit game" };
 static const char *const SET_RES[5] = {
     "1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440",
     "4x  2560x1920", "5x  3200x2400" };
 static const char *const SET_OFFON[2] = { "Off", "On" };
 static const char *const SET_ANISO[5] = { "Off", "2x", "4x", "8x", "16x" };
-static const char *const SET_STRETCH[3] = { "4:3 (original)", "Widescreen 16:9", "Stretched to fit" };
 static const char *const SET_SHARP[4] = { "Off", "Low", "Medium", "High" };
 static const char *const SET_FPS[6] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
 
@@ -398,7 +414,9 @@ static int set_count(int i)
     switch (i) {
     case IT_RES: case IT_ANISO: return 5;
     case IT_FPS: return 6;
-    case IT_STRETCH: return 3;
+    case IT_PIC: return PIC_COUNT;
+    case IT_BORDER: return nhl_border_count();
+    case IT_PROMPTS: return nhl_prompts_count();
     case IT_SHARP: return 4;
     case IT_AA: case IT_FS: case IT_VSYNC: return 2;
     case IT_HIRES: return set_disabled(IT_HIRES) ? 0 : 2;
@@ -411,7 +429,9 @@ static int set_get(int i)
     switch (i) {
     case IT_RES: return s_scale - 1;
     case IT_FS: return s_fs ? 1 : 0;
-    case IT_STRETCH: return s_stretch ? 2 : nhl_wide_on ? 1 : 0;
+    case IT_PIC: return nhl_pic_place(nhl_pic);
+    case IT_BORDER: return nhl_border;
+    case IT_PROMPTS: return nhl_prompts;
     case IT_SHARP: return s_sharpen;
     case IT_VSYNC: return g.vsync ? 1 : 0;
     case IT_HIRES: return s_hires ? 1 : 0;
@@ -427,7 +447,9 @@ static const char *set_text(int i)
     int v = set_get(i);
     switch (i) {
     case IT_RES: return SET_RES[v];
-    case IT_STRETCH: return SET_STRETCH[v];
+    case IT_PIC: return nhl_pic_name[nhl_pic];
+    case IT_BORDER: return nhl_border_name(v);
+    case IT_PROMPTS: return nhl_prompts_name(v);
     case IT_SHARP: return SET_SHARP[v];
     case IT_FPS: return SET_FPS[v];
     case IT_ANISO: return SET_ANISO[v];
@@ -446,12 +468,12 @@ static void video_log_state(const char *event)
     GetLocalTime(&now);
     fprintf(stderr, "[VIDEO] %02u:%02u:%02u.%03u tick_ms=%llu frames=%llu event=%s "
             "scale=%dx applied_scale=%dx smaa=%d msaa=%dx effective_msaa=%dx applied_msaa=%dx "
-            "aniso=%dx fullscreen=%d stretch=%d wide=%d sharpen=%d vsync=%d cap_hz=%u present_override=%d "
+            "aniso=%dx fullscreen=%d picture=%d wide=%d sharpen=%d vsync=%d cap_hz=%u present_override=%d "
             "hires_enabled=%d pack_installed=%d hires_active=%d categories=%d,%d,%d,%d,%d\n",
             now.wHour, now.wMinute, now.wSecond, now.wMilliseconds,
             (unsigned long long)GetTickCount64(), (unsigned long long)g.flips, event,
             s_scale, s_scale_applied, s_smaa, s_msaa, msaa_effective(), s_msaa_applied,
-            s_aniso, s_fs, s_stretch, nhl_wide_on, s_sharpen, g.vsync, SET_FPS_HZ[s_fpsi], s_present_override,
+            s_aniso, s_fs, nhl_pic, nhl_wide_on, s_sharpen, g.vsync, SET_FPS_HZ[s_fpsi], s_present_override,
             s_hires, pack_installed(), s_hires && s_scale >= 2 && pack_installed(),
             s_cat_on[0], s_cat_on[1], s_cat_on[2], s_cat_on[3], s_cat_on[4]);
     fflush(stderr);
@@ -466,10 +488,12 @@ static void set_put(int i, int v)
         if ((s_scale >= 2) != (v + 1 >= 2)) s_tex_flush = 1;      /* the pack starts or stops being used */
         s_scale = v + 1; cfg_put("resolution_scale", s_scale); break;   /* applied by the next draw */
     case IT_FS: user_toggle_fullscreen(g.hwnd); break;
-    case IT_STRETCH:
-        s_stretch = v == 2; nhl_wide_on = v == 1; cfg_put("picture", v);
-        if (!s_stretch && !s_fs) aspect_on_size();      /* the window takes the picture's shape */
+    case IT_PIC:
+        nhl_pic_set(nhl_pic_order[v]); cfg_put("picture", nhl_pic);
+        if (!nhl_pic_free() && !s_fs) aspect_on_size();      /* the window takes the picture's shape */
         break;
+    case IT_BORDER: nhl_border_set(v); break;                                  /* seen where the picture leaves room: full screen */
+    case IT_PROMPTS: nhl_prompts_set(v); cfg_put("prompts", v); break;
     case IT_SHARP: s_sharpen = v; cfg_put("sharpen", v); break;                /* applied by the next present */
     case IT_VSYNC: g.vsync = v; cfg_put("vsync", v); break;
     case IT_FPS: s_fpsi = v; s_present_override = -1; cfg_put("frame_rate", (int)SET_FPS_HZ[v]); xbox_set_vblank_hz(SET_FPS_HZ[v] ? SET_FPS_HZ[v] : 60); break;
@@ -590,13 +614,46 @@ static int ov_brand(HDC dc, const HzFonts *f, int x, int y, int h)
     return wm.right;
 }
 
-/* The help bar: Xbox buttons and what they do, and a line for the keyboard. */
+/* A button of the device in use and what it does. Returns its width. */
+static int ov_pad_hint(HDC dc, const HzFonts *f, int x, int y, int h, char button, const char *label)
+{
+    int n = h * 5 / 4, i, w = 0;
+    BITMAPINFO bi;
+    void *bits = NULL;
+    HBITMAP bm;
+    uint32_t *px;
+    memset(&bi, 0, sizeof bi);
+    bi.bmiHeader.biSize = sizeof bi.bmiHeader;
+    bi.bmiHeader.biWidth = n; bi.bmiHeader.biHeight = -n;
+    bi.bmiHeader.biPlanes = 1; bi.bmiHeader.biBitCount = 32; bi.bmiHeader.biCompression = BI_RGB;
+    bm = n > 0 ? CreateDIBSection(NULL, &bi, DIB_RGB_COLORS, &bits, NULL, 0) : NULL;
+    if (bm && bits && nhl_prompts_icon(button == 'A' ? NPB_A : NPB_B, n, (uint32_t *)bits)) {
+        HDC m = CreateCompatibleDC(dc);
+        HGDIOBJ o = SelectObject(m, bm);
+        BLENDFUNCTION bf = { AC_SRC_OVER, 0, 255, AC_SRC_ALPHA };
+        RECT lr;
+        for (i = 0, px = (uint32_t *)bits; i < n * n; i++) {        /* AlphaBlend wants the colours multiplied */
+            uint32_t a = px[i] >> 24;
+            px[i] = a << 24 | ((px[i] >> 16 & 255) * a / 255) << 16 | ((px[i] >> 8 & 255) * a / 255) << 8 | (px[i] & 255) * a / 255;
+        }
+        AlphaBlend(dc, x - (n - h) / 2, y - (n - h) / 2, n, n, m, 0, 0, n, n, bf);
+        SelectObject(m, o); DeleteDC(m);
+        w = hz_text_width(dc, f->head, label);
+        SetRect(&lr, x + h + hz_px(f, 6), y, x + h + hz_px(f, 6) + w + 2, y + h);
+        hz_text(dc, f->head, HZ_WHITE, &lr, label, DT_LEFT | DT_VCENTER | DT_SINGLELINE);
+        w += h + hz_px(f, 6);
+    }
+    if (bm) DeleteObject(bm);
+    return w ? w : hz_pad_hint(dc, f, x, y, h, button, label);
+}
+
+/* The help bar: the device's own buttons and what they do, and a line for the keyboard. */
 static void ov_hints(HDC dc, const HzFonts *f, const RECT *bar, const char *a, const char *b, const char *keys)
 {
     int x = bar->left, h = bar->bottom - bar->top;
     RECT kr;
-    x += hz_pad_hint(dc, f, x, bar->top, h, 'A', a) + hz_px(f, 22);
-    if (b) x += hz_pad_hint(dc, f, x, bar->top, h, 'B', b) + hz_px(f, 22);
+    x += ov_pad_hint(dc, f, x, bar->top, h, 'A', a) + hz_px(f, 22);
+    if (b) x += ov_pad_hint(dc, f, x, bar->top, h, 'B', b) + hz_px(f, 22);
     SetRect(&kr, x, bar->top, bar->right, bar->bottom);
     hz_text(dc, f->fine, HZ_TEXT, &kr, keys, DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS);
 }
@@ -701,13 +758,13 @@ static void set_draw(void)
         return;
     }
 
-    rh = hz_px(&f, 40);
+    rh = (int)(370 * sc) / IT_CLOSE;
     x0 = dx + hz_px(&f, 30); x1 = dx + dw - hz_px(&f, 30);
     y = dy + hz_px(&f, 108);
     for (i = 0; i < IT_CLOSE; i++) {
         char value[96];
         int sel = (i == s_set_sel && !s_tab_focus);
-        SetRect(&row, x0, y, x1, y + rh - hz_px(&f, 6));
+        SetRect(&row, x0, y, x1, y + rh - hz_px(&f, 4));
         snprintf(value, sizeof value, "%s", set_text(i));
         hz_option_row(s.mdc, &f, &row, SET_LABEL[i], value, sel, 0, set_disabled(i), NULL, NULL);
         s_set_row[i] = row;
@@ -2172,6 +2229,7 @@ typedef struct {
     uint32_t last_use;
     uint8_t mips;                    /* made with a mip chain (anisotropic filtering on) */
     uint8_t repl;                    /* the GPU texture is a replacement-pack image (a different size) */
+    uint8_t prompt;                  /* a button icon or a controller (prompts.h): made again when the device changes */
     int pack_wait;                   /* 1 + pack image index still decoding for this content, else 0 */
 } TexEntry;
 
@@ -2817,6 +2875,9 @@ static TexEntry *get_texture(const Nv2aTexture *t)
     int pi, pg_owned = 0, remake = 0;
     PackGpu *pg, pg_tmp;
     uint64_t pg_loads;
+    const uint32_t *put;
+    uint32_t putw, puth;
+    int prompt;
 
     if (!t->width || !t->height || t->width > 4096 || t->height > 4096) return NULL;
     for (i = 0; i < s_ntex; i++)
@@ -2943,7 +3004,14 @@ static TexEntry *get_texture(const Nv2aTexture *t)
         }
     }
 
-    pi = pack_find(ph);
+    {   /* a button icon or a controller: the one of the device in use, instead of a pack's */
+        int qw = 0, qh = 0;
+        prompt = span ? nhl_prompts_match(t->width, t->height, t->color, (const uint8_t *)xbox_GetMemoryOffset() + t->offset, span) : 0;
+        put = prompt ? nhl_prompts_picture(prompt, s_scratch, &qw, &qh) : NULL;
+        putw = put ? (uint32_t)qw : t->width; puth = put ? (uint32_t)qh : t->height;
+        if (!put) put = s_scratch;
+    }
+    pi = put != s_scratch ? -1 : pack_find(ph);
     pg_loads = s_pack_load_n;
     pg = pi >= 0 ? pack_gpu_get(pi, &pg_tmp, &pg_owned) : NULL;
     {   /* RECOMP_PACK_LOG=1: one line per guest texture given a pack image (which guest textures keep changing) */
@@ -2955,7 +3023,7 @@ static TexEntry *get_texture(const Nv2aTexture *t)
                     !e ? "new-slot" : "content-changed");
     }
     { uint64_t upload_started=work_timing_on()?qpc_us():0;
-    if (e && (pg || e->repl)) {                          /* size changes: remake the GPU texture */
+    if (e && (pg || e->repl || put != s_scratch)) {                          /* size changes: remake the GPU texture */
         if (e->srv) ID3D11ShaderResourceView_Release(e->srv);
         if (e->tex) ID3D11Texture2D_Release(e->tex);
         memset(e, 0, sizeof *e);
@@ -2966,8 +3034,8 @@ static TexEntry *get_texture(const Nv2aTexture *t)
         D3D11_TEXTURE2D_DESC td;
         D3D11_SUBRESOURCE_DATA sd;
         HRESULT hr;
-        const uint32_t *up = s_scratch;
-        uint32_t uw = t->width, uh = t->height;
+        const uint32_t *up = put;
+        uint32_t uw = putw, uh = puth;
         if (remake) { /* keep the slot */ }
         else if (s_ntex < MAX_TEX) e = &s_tex[s_ntex++];
         else {                                           /* evict the least recently used */
@@ -2990,7 +3058,7 @@ static TexEntry *get_texture(const Nv2aTexture *t)
             if (!pg_owned) { ID3D11Texture2D_AddRef(e->tex); ID3D11ShaderResourceView_AddRef(e->srv); }
             e->mips = 1;
             hr = S_OK;
-        } else if (tex_want_mips() && uw >= 4 && uh >= 4) {
+        } else if ((tex_want_mips() || put != s_scratch) && uw >= 4 && uh >= 4) {
             td.MipLevels = 0;                                    /* the full chain */
             td.BindFlags |= D3D11_BIND_RENDER_TARGET;            /* GenerateMips needs it */
             td.MiscFlags = D3D11_RESOURCE_MISC_GENERATE_MIPS;
@@ -3019,7 +3087,7 @@ static TexEntry *get_texture(const Nv2aTexture *t)
         }
         e->off = t->offset; e->color = t->color; e->w = t->width; e->h = t->height;
         e->pitch = t->pitch;
-        e->repl = pg != NULL;
+        e->repl = pg != NULL || put != s_scratch;
         if (g.log && s_ntex <= 40)
             logf_("new texture off 0x%08X fmt 0x%X %ux%u pitch %u\n", t->offset, t->color,
                   t->width, t->height, t->pitch);
@@ -3032,6 +3100,7 @@ static TexEntry *get_texture(const Nv2aTexture *t)
     if(upload_started)s_tex_upload_us+=qpc_us()-upload_started;
     }
     e->pack_wait = (!pg && pi >= 0 && s_pack_async) ? pi + 1 : 0;
+    e->prompt = (uint8_t)prompt;
     e->hash = h;
     e->sample = span ? sample_span((const uint8_t *)xbox_GetMemoryOffset() + t->offset, span) : 0;
     e->full_us = t0;
@@ -3699,7 +3768,7 @@ static void be_draw_impl(const Nv2aSurface *s, const Nv2aBatch *b)
     dc.textured = (srv && smp) ? 1 : 0;
     dc.inv_w = isz_w; dc.inv_h = isz_h;
     dc.wide_x = r->w == 640 && r->h == 480 ? (s_async ? s_wsqueeze : nhl_wide_squeeze) : 1.0f;   /* extras.h */
-    dc.clear = s_async ? s_wclear : nhl_wide_warp ? (float)-nhl_wide_warp : nhl_ice_clear;
+    dc.clear = s_async ? s_wclear : nhl_wide_warp ? nhl_wide_warp_value() : nhl_ice_clear;
     dc.surf_w = (float)r->w; dc.surf_h = (float)r->h; dc.zscale = zscale;
     dc.aref = (float)(rs->alpha_ref & 0xFF);
     dc.atest = rs->alpha_test_enable ? 1 : 0;
@@ -4305,7 +4374,7 @@ static void user_toggle_fullscreen(HWND h)
  * bars; they appear only in F11 fullscreen, where the monitor's shape is fixed. */
 static int aspect_window(void)
 {
-    return aspect_on() && !s_fs && !s_stretch;
+    return aspect_on() && !s_fs && !nhl_pic_free();
 }
 
 /* Width and height the frame (borders, title bar) adds to the client area. */
@@ -4321,9 +4390,9 @@ static void aspect_frame(HWND h, int *fw, int *fh, RECT *ins)
 
 #define ASP_MIN_W 320   /* smallest client: 320x240 */
 
-/* The window's shape: 16:9 with the widescreen picture, else 4:3. */
-static int asp_n(void) { return nhl_wide_on ? 16 : 4; }
-static int asp_d(void) { return nhl_wide_on ? 9 : 3; }
+/* The window's shape: the picture's. */
+static int asp_n(void) { int n, d; nhl_pic_shape(&n, &d); return n; }
+static int asp_d(void) { int n, d; nhl_pic_shape(&n, &d); return d; }
 static int asp_h_of(int cw) { return (cw * asp_d() + asp_n() / 2) / asp_n(); }
 static int asp_w_of(int ch) { return (ch * asp_n() + asp_d() / 2) / asp_d(); }
 
@@ -4495,6 +4564,55 @@ static void nhl_present(void)
     if (netplay_fast()) { if ((++k & 7) == 0) IDXGISwapChain_Present(g.swap, 0, 0); return; }
     IDXGISwapChain_Present(g.swap, g.vsync ? 1 : 0, 0);
 }
+/* The chosen border (borders.h) as one picture of the window's size, made again when something about it changes. */
+static void border_draw(int cw, int ch, int vw, int vh)
+{
+    static ID3D11Texture2D *tex;
+    static ID3D11ShaderResourceView *srv;
+    static int have[5] = { -1 };
+    static IWICImagingFactory *fac;
+    int want[5] = { nhl_border, cw, ch, vw, vh };
+    ID3D11ShaderResourceView *nos = NULL;
+    D3D11_MAPPED_SUBRESOURCE mp;
+    D3D11_VIEWPORT vp = { 0, 0, (float)cw, (float)ch, 0, 1 };
+    if (!nhl_border || (cw - vw < 4 && ch - vh < 4)) return;
+    if (memcmp(have, want, sizeof have)) {
+        uint32_t bw = 0, bh = 0, *px = NULL, *out = NULL;
+        memcpy(have, want, sizeof have);
+        if (srv) { ID3D11ShaderResourceView_Release(srv); srv = NULL; }
+        if (tex) { ID3D11Texture2D_Release(tex); tex = NULL; }
+        if (!fac) fac = pack_factory();
+        if (fac) px = pack_decode(fac, nhl_border_path(nhl_border), &bw, &bh);
+        if (px) out = (uint32_t *)calloc((size_t)cw * ch, 4);
+        if (out) {
+            D3D11_TEXTURE2D_DESC td;
+            D3D11_SUBRESOURCE_DATA sd = { out, (UINT)cw * 4, 0 };
+            nhl_border_compose(px, (int)bw, (int)bh, cw, ch, vw, vh, out);
+            memset(&td, 0, sizeof td);
+            td.Width = (UINT)cw; td.Height = (UINT)ch; td.MipLevels = 1; td.ArraySize = 1;
+            td.Format = DXGI_FORMAT_B8G8R8A8_UNORM; td.SampleDesc.Count = 1;
+            td.Usage = D3D11_USAGE_IMMUTABLE; td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
+            if (SUCCEEDED(ID3D11Device_CreateTexture2D(g.dev, &td, &sd, &tex)))
+                ID3D11Device_CreateShaderResourceView(g.dev, (ID3D11Resource *)tex, NULL, &srv);
+        } else
+            fprintf(stderr, "[VIDEO] border %s: not a picture that can be read\n", nhl_border_path(nhl_border));
+        free(px); free(out);
+    }
+    if (!srv) return;
+    bind_viewports(g.ctx, 1, &vp);
+    if (SUCCEEDED(batch_map(g.ctx, (ID3D11Resource *)s_asp_cb, 0, D3D11_MAP_WRITE_DISCARD, 0, &mp))) {
+        float c[8] = { (float)cw, (float)ch, 1, 1 };
+        memcpy(mp.pData, c, sizeof c);
+        ID3D11DeviceContext_Unmap(g.ctx, (ID3D11Resource *)s_asp_cb, 0);
+    }
+    bind_pscb(g.ctx, 0, 1, &s_asp_cb);
+    bind_ps(g.ctx, s_asp_ps, NULL, 0);
+    bind_pssrv(g.ctx, 0, 1, &srv);
+    bind_samplers(g.ctx, 0, 1, &s_asp_smp);
+    batch_draw_immediate(g.ctx, 3, 0);
+    bind_pssrv(g.ctx, 0, 1, &nos);
+}
+
 static int present_aspect(RenderTarget *r)
 {
     static int nfail;
@@ -4553,9 +4671,12 @@ static int present_aspect(RenderTarget *r)
 #endif
     }
     if (!src) src = r->srv;                               /* SMAA off (or it failed): the image as drawn */
-    vh = ch; vw = (uint32_t)pic_w((int)ch);               /* largest 4:3 (or 16:9) rectangle that fits */
-    if (vw > cw) { vw = cw; vh = (uint32_t)pic_h((int)cw); }
-    if (s_stretch) { vw = cw; vh = ch; }                  /* F1 "Stretch image": fill the window */
+    {   /* the largest rectangle of the picture's shape that fits */
+        int fw, fh;
+        nhl_pic_screen((int)cw, (int)ch);
+        nhl_pic_fit((int)cw, (int)ch, &fw, &fh);
+        vw = (uint32_t)fw; vh = (uint32_t)fh;
+    }
     bind_targets(g.ctx, 1, &s_asp_rtv, NULL);
     batch_clear_color(g.ctx, s_asp_rtv, black);
     bind_blend(g.ctx, NULL, NULL, 0xFFFFFFFFu);
@@ -4564,10 +4685,11 @@ static int present_aspect(RenderTarget *r)
     vp.TopLeftX = (float)((cw - vw) / 2u); vp.TopLeftY = (float)((ch - vh) / 2u);
     vp.Width = (float)vw; vp.Height = (float)vh;
     vp.MinDepth = 0.0f; vp.MaxDepth = 1.0f;
-    bind_viewports(g.ctx, 1, &vp);
     bind_layout(g.ctx, NULL);
     bind_topology(g.ctx, D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
     bind_vs(g.ctx, s_asp_vs, NULL, 0);
+    border_draw((int)cw, (int)ch, (int)vw, (int)vh);
+    bind_viewports(g.ctx, 1, &vp);
     ID3D11DeviceContext_GSSetShader(g.ctx, NULL, NULL, 0);
     {   /* source size and how many source pixels one output pixel covers */
         D3D11_MAPPED_SUBRESOURCE mp;
@@ -4748,6 +4870,9 @@ static void be_flip(void)
             || ((uint64_t)r->w * r->h == (uint64_t)best->w * best->h && r->uses > best->uses))
             best = r;
     }
+    if (nhl_prompts_tick())                              /* another device: its icons */
+        for (i = 0; i < s_ntex; i++)
+            if (s_tex[i].prompt) { s_tex[i].hash = ~0ull; s_tex[i].sample = ~0ull; s_tex[i].full_us = 0; }
     s_asp_last = NULL;
     rt_resolve(best);
     capture_requested_frame(best);
@@ -4762,7 +4887,7 @@ static void be_flip(void)
         }
     }
 #endif
-    if (best && (aspect_on() || s_scale > 1 || s_stretch || s_sharpen || nhl_wide_on || msaa_effective() > 1 || s_smaa) && !s_asp_fail) {
+    if (best && (aspect_on() || s_scale > 1 || nhl_pic || s_sharpen || nhl_wide_on || msaa_effective() > 1 || s_smaa) && !s_asp_fail) {
         s_asp_busy = 1;
         if (g.dump_prefix && g.dump_every && (g.flips % g.dump_every) == 0)
             dump_tex(best->tex, NULL, 0);                 /* the game image, as without the switch */
@@ -5044,7 +5169,7 @@ static void ab_draw(const Nv2aSurface *s, const Nv2aBatch *b)
     r->s = *s; r->rs = *b->state; r->count = b->count;
     r->format = nv2a_pbx_surface_color_format();
     r->wide = nhl_wide_squeeze;
-    r->clear = nhl_wide_warp ? (float)-nhl_wide_warp : nhl_ice_clear;
+    r->clear = nhl_wide_warp ? nhl_wide_warp_value() : nhl_ice_clear;
     r->has_tex = b->texture != NULL;
     if (r->has_tex) r->tex = *b->texture;
     r->has_x = x != NULL; r->has_rc = 0; r->has_gv = gpu; r->nverts = (uint32_t)(vb != 0); r->next = (uint32_t)(eb != 0);

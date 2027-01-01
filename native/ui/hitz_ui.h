@@ -8,6 +8,7 @@
 #define NHL_HITZ_UI_H
 
 #include <windows.h>
+#include <stdint.h>
 
 #define HZ_WHITE   RGB(246, 248, 252)
 #define HZ_TEXT    RGB(206, 218, 236)
@@ -37,6 +38,7 @@ int  hz_text_width(HDC dc, HFONT font, const char *s);
 #define HZ_ART_WORDMARK 202
 #define HZ_ART_PUCK     203
 /* The picture's size, or 0 when the program has none. */
+uint32_t *hz_res_pixels(int id, int premultiplied, int *w, int *h);   /* an RCDATA PNG as 0xAARRGGBB from malloc, or NULL */
 int  hz_art_size(int id, int *w, int *h);
 /* Draw it scaled into dst (keeping its shape: cover crops, otherwise it fits inside), at alpha 0-255. */
 void hz_art_draw(HDC dc, int id, const RECT *dst, int cover, int alpha);

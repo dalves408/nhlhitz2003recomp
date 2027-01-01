@@ -21,6 +21,8 @@
 #define SDLPAD_SLOT_FREE(slot) 1
 #endif
 
+#include "../src/prompts.h"
+
 static SDL_Gamepad   *sp_pads[XBOX_MAX_CONTROLLERS];
 static SDL_JoystickID sp_ids[XBOX_MAX_CONTROLLERS];
 static DWORD          sp_packet[XBOX_MAX_CONTROLLERS];
@@ -66,6 +68,29 @@ static void sp_describe(int slot, SDL_Gamepad *pad)
             (unsigned)SDL_GetGamepadVendor(pad), (unsigned)SDL_GetGamepadProduct(pad),
             SDL_GetBooleanProperty(props, SDL_PROP_GAMEPAD_CAP_RUMBLE_BOOLEAN, false) ? "yes" : "no",
             SDL_GetGamepadMapping(pad) ? "found" : "none");
+}
+
+/* Which icons the game shows for this pad (src/prompts.c). SDL reports what the pad itself says it is; a pad of another
+ * make counts as the one whose button names it carries. */
+static int sp_style(SDL_Gamepad *pad)
+{
+    if (!pad) return -1;
+    if (SDL_IsJoystickVirtual(SDL_GetGamepadID(pad))) return NPS_XBOX;       /* Android: the buttons on the screen */
+    switch (SDL_GetRealGamepadType(pad)) {
+    case SDL_GAMEPAD_TYPE_XBOX360: return NPS_XBOX360;
+    case SDL_GAMEPAD_TYPE_XBOXONE: return NPS_XBOXONE;
+    case SDL_GAMEPAD_TYPE_PS3: case SDL_GAMEPAD_TYPE_PS4: return NPS_PS4;
+    case SDL_GAMEPAD_TYPE_PS5: return NPS_PS5;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_PRO: return NPS_SWITCHPRO;
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_LEFT: case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_RIGHT:
+    case SDL_GAMEPAD_TYPE_NINTENDO_SWITCH_JOYCON_PAIR: return NPS_JOYCON;
+    default: break;
+    }
+    switch (SDL_GetGamepadButtonLabel(pad, SDL_GAMEPAD_BUTTON_SOUTH)) {
+    case SDL_GAMEPAD_BUTTON_LABEL_CROSS: return NPS_PS4;
+    case SDL_GAMEPAD_BUTTON_LABEL_B:     return NPS_SWITCHPRO;
+    default:                             return NPS_XBOXONE;
+    }
 }
 
 /* Open every attached gamepad that has no slot yet and that SDL should take. */
@@ -189,6 +214,8 @@ static void sdlpad_rescan(int force)
         }
     }
     sdlpad_open_new();
+    for (int s = 0; s < XBOX_MAX_CONTROLLERS; s++)
+        nhl_prompts_pad(s, sp_style(sp_pads[s]));
 }
 
 /* Fill pState from the SDL pad in `slot`. Returns 0 when there is none. */
@@ -242,6 +269,11 @@ static int sdlpad_get(DWORD slot, XBOX_INPUT_STATE *pState)
     pState->Gamepad.sThumbLY = (SHORT)(-1 - SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_LEFTY));
     pState->Gamepad.sThumbRX = SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHTX);
     pState->Gamepad.sThumbRY = (SHORT)(-1 - SDL_GetGamepadAxis(c, SDL_GAMEPAD_AXIS_RIGHTY));
+    {   /* the one in use decides the icons; a stick at rest may be a little off its middle */
+        int i, used = btn || abs(pState->Gamepad.sThumbLX) > 16000 || abs(pState->Gamepad.sThumbLY) > 16000;
+        for (i = 0; i < 8; i++) used |= pState->Gamepad.bAnalogButtons[i] > 64;
+        if (used) nhl_prompts_used((int)slot, sp_style(c));
+    }
     return 1;
 }
 

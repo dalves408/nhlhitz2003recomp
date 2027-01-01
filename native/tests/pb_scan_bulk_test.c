@@ -12,6 +12,7 @@ static int fast;
 static unsigned bulk_calls;
 ptrdiff_t xbox_GetMemoryOffset(void){return (ptrdiff_t)ram-(ptrdiff_t)0x80000000u;}
 void xbox_Nv2aAckBusyBits(void){}
+void xbox_Nv2aAckKick(void){}
 volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset){static uint32_t value;(void)offset;return &value;}
 void nv2a_pb_exec_report(void){}
 int nv2a_pb_exec_report_requested(void){return 1;}

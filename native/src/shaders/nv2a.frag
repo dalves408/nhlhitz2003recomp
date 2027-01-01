@@ -69,12 +69,13 @@ vec4 stage_value(uint mode, vec4 c, vec4 s) {
 }
 
 float wide_u(float u) {                     // extras.h: background art in the wide picture
-  if (iceclear > -1.5) {
+  float s = 1.0 / (iceclear > -1.0 ? -iceclear : -1.0 - iceclear);    // how much wider than 4:3
+  if (iceclear > -1.0) {
     float t = clamp((u - 0.211) / 0.664, 0.0, 1.0);
-    if (u < 0.211) return u * 4.0 / 3.0;
-    return u + 0.0703 * (2.0 * t * t * t - 3.0 * t * t + 1.0) + 0.2213 * (t * t * t - 2.0 * t * t + t);
+    if (u < 0.211) return u * s;
+    return u + (s - 1.0) * (0.211 * (2.0 * t * t * t - 3.0 * t * t + 1.0) + 0.664 * (t * t * t - 2.0 * t * t + t));
   }
-  u = 0.5 + (u - 0.5) * 4.0 / 3.0;
+  u = 0.5 + (u - 0.5) * s;
   return u < 0.0 ? -0.25 * u : u > 1.0 ? 1.0 - 0.25 * (u - 1.0) : u;
 }
 vec4 sample_stage(uint st, vec4 c) {

@@ -3,6 +3,15 @@
 201 RCDATA "@HITZ_UI_ART@/back.png"
 202 RCDATA "@HITZ_UI_ART@/wordmark.png"
 203 RCDATA "@HITZ_UI_ART@/puck.png"
+211 RCDATA "@HITZ_UI_ART@/prompts/buttons.png"
+212 RCDATA "@HITZ_UI_ART@/prompts/keys.png"
+213 RCDATA "@HITZ_UI_ART@/prompts/pad_keyboard.png"
+214 RCDATA "@HITZ_UI_ART@/prompts/pad_xbox360.png"
+215 RCDATA "@HITZ_UI_ART@/prompts/pad_xboxone.png"
+216 RCDATA "@HITZ_UI_ART@/prompts/pad_ps4.png"
+217 RCDATA "@HITZ_UI_ART@/prompts/pad_ps5.png"
+218 RCDATA "@HITZ_UI_ART@/prompts/pad_switchpro.png"
+219 RCDATA "@HITZ_UI_ART@/prompts/pad_joycon.png"
 VS_VERSION_INFO VERSIONINFO
  FILEVERSION @HITZ_FILE_VERSION@,0
  PRODUCTVERSION @HITZ_FILE_VERSION@,0

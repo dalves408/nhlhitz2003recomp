@@ -122,7 +122,7 @@ static GLuint smaa_lin;   /* gl_overlay.inc: a bilinear sampler when SMAA never 
 /* The framebuffer that holds r's image anti-aliased, or r's own when SMAA is off or failed. */
 static GLuint smaa_apply(Target *r)
 {
-    int w=(int)(r->w*scale),h=(int)(r->h*scale);
+    int w=(int)(PXW(r->w)),h=(int)(PXH(r->h));
     smaa_last=NULL;
     if(!smaa_on||!r||!r->color||!smaa_init()||!smaa_sized(w,h))return r?r->fbo:0;
     glDisable(GL_SCISSOR_TEST);glDisable(GL_BLEND);glDisable(GL_DEPTH_TEST);glDisable(GL_STENCIL_TEST);glDisable(GL_CULL_FACE);
@@ -140,5 +140,5 @@ static GLuint smaa_apply(Target *r)
 /* What flip() last presented for r: the anti-aliased copy when there is one. */
 static GLuint smaa_shown(const Target *r)
 {
-    return smaa_on&&r&&r==smaa_last&&smaa_fbo[2]&&smaa_w==(int)(r->w*scale)&&smaa_h==(int)(r->h*scale)?smaa_fbo[2]:r->fbo;
+    return smaa_on&&r&&r==smaa_last&&smaa_fbo[2]&&smaa_w==(int)(PXW(r->w))&&smaa_h==(int)(PXH(r->h))?smaa_fbo[2]:r->fbo;
 }

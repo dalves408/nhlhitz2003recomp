@@ -354,6 +354,8 @@ else: gui(b)
         (player / 'native/ui/art').mkdir(parents=True)          # the overlays' pictures (scripts/make_ui_art.py)
         for name in ('back.png', 'wordmark.png', 'puck.png'):
             shutil.copyfile(source / 'native/ui/art' / name, player / 'native/ui/art' / name)
+        shutil.copytree(source / 'native/ui/art/prompts', player / 'native/ui/art/prompts')     # scripts/make_prompts.py
+        shutil.copytree(source / 'native/borders', player / 'native/borders')                   # scripts/make_borders.py
         shutil.copyfile(source / 'linux/nhl_config.py', player / 'nhl_config.py')
         shutil.copyfile(icon, player / 'icon.png')
         shutil.copyfile(project / 'native/installer/linux/menu_shortcuts.py', player / 'menu_shortcuts.py')

@@ -4603,7 +4603,11 @@ void nv2a_pb_exec_method(uint32_t subch, uint32_t method, uint32_t param)
     if (subch == 0 && method == 0x1D70 && s_sem_va) {
         nv2a_gpu_flush_pending();
         uint8_t *mem = (uint8_t *)xbox_GetMemoryOffset();
+#if defined(__aarch64__)
+        __atomic_store_n((uint32_t *)(mem + s_sem_va), param, __ATOMIC_RELEASE);    /* after GET (nv2a_pb_scan.c) */
+#else
         *(volatile uint32_t *)(mem + s_sem_va) = param;
+#endif
         return;
     }
     if (!inited) {

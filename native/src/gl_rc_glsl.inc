@@ -105,9 +105,10 @@ static char *rc_fragment_source(const uint32_t *k)
         "vec4 unpackc(uint c){return vec4(float((c>>16)&255u),float((c>>8)&255u),float(c&255u),float(c>>24))/255.0;}\n"
         "HI vec2 at(HI vec4 c,HI vec4 s){return c.xy/(c.w!=0.0?c.w:1.0)*s.xy;}\n");
     if(v&RCV_WARP)rc_put(&t,"HI float wide_u(HI float u){\n"
-        " if(iceclear>-1.5){HI float t=clamp((u-0.211)/0.664,0.0,1.0);if(u<0.211)return u*4.0/3.0;\n"
-        "  return u+0.0703*(2.0*t*t*t-3.0*t*t+1.0)+0.2213*(t*t*t-2.0*t*t+t);}\n"
-        " u=0.5+(u-0.5)*4.0/3.0;return u<0.0?-0.25*u:u>1.0?1.0-0.25*(u-1.0):u;}\n");
+        " HI float s=1.0/(iceclear>-1.0?-iceclear:-1.0-iceclear);\n"
+        " if(iceclear>-1.0){HI float t=clamp((u-0.211)/0.664,0.0,1.0);if(u<0.211)return u*s;\n"
+        "  return u+(s-1.0)*(0.211*(2.0*t*t*t-3.0*t*t+1.0)+0.664*(t*t*t-2.0*t*t+t));}\n"
+        " u=0.5+(u-0.5)*s;return u<0.0?-0.25*u:u>1.0?1.0-0.25*(u-1.0):u;}\n");
     rc_put(&t,"void main(){\n");
     if(v&RCV_PLAIN){
         rc_put(&t," vec4 o=v_color*texture(tx0,vec2(%s,v_tc[0].y)*uvs[0].xy);\n",v&RCV_WARP?"wide_u(v_tc[0].x)":"v_tc[0].x");

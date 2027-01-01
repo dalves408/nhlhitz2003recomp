@@ -19,6 +19,7 @@ for a in "$@"; do
 done
 cp -r "$SRC/src/shaders" "$O/stage/assets/app/shaders"
 cp -r "$SRC/ui/art" "$O/stage/assets/app/art"
+cp -r "$SRC/borders" "$O/stage/assets/app/borders"
 "$BT/aapt2" compile --dir "$SRC/android/res" -o "$O/res.zip"
 "$BT/aapt2" link ${HITZ_DEBUGGABLE:+--debug-mode} -I "$JAR" --manifest "$SRC/android/AndroidManifest.xml" -o "$O/base.apk" "$O/res.zip" --auto-add-overlay
 find "${SDL3_SOURCE:?}/android-project/app/src/main/java" "$SRC/android/java" -name '*.java' > "$O/java.txt"

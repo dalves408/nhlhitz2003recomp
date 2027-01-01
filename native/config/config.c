@@ -26,6 +26,7 @@
 #include <string.h>
 #include "../overrides/nhl_keymap.h"
 #include "../ui/hitz_ui.h"
+#include "../src/borders.h"
 #include "../src/firewall.h"
 #include "../src/extras.h"
 
@@ -60,7 +61,14 @@ static const char *const T_RES[] = { "1x  640x480 (Native)", "2x  1280x960", "3x
 static const int V_RES[] = { 1, 2, 3, 4, 5 };
 static const char *const T_OFFON[] = { "Off", "On" };
 static const int V_OFFON[] = { 0, 1 };
-static const char *const T_PICTURE[] = { "4:3 (original)", "Widescreen 16:9", "Stretched to fit" };
+/* src/extras.c nhl_pic_order, nhl_pic_name; src/prompts.c NAMES */
+static const char *const T_PICTURE[] = { "4:3 (original)", "3:2", "16:10", "16:9", "21:9", "Whole screen", "Stretched 4:3" };
+static const int V_PICTURE[] = { 0, 6, 3, 1, 4, 5, 2 };
+static const char *T_BORDER[BORDER_MAX + 1];            /* the borders folder's pictures: video_borders */
+static int V_BORDER[BORDER_MAX + 1];
+static const char *const T_PROMPTS[] = { "Auto", "Keyboard", "Xbox (original)", "Xbox 360", "Xbox One / Series",
+    "PlayStation 4", "PlayStation 5", "Switch Pro", "Switch Joy-Con" };
+static const int V_PROMPTS[] = { 0, 1, 2, 3, 4, 5, 6, 7, 8 };
 static const char *const T_SHARP[] = { "Off", "Low", "Medium", "High" };
 static const int V_COUNT[] = { 0, 1, 2, 3, 4 };
 static const char *const T_FPS[] = { "30", "60 (original)", "120", "144", "240", "Uncapped" };
@@ -68,11 +76,14 @@ static const int V_FPS[] = { 30, 60, 120, 144, 240, 0 };
 static const char *const T_ANISO[] = { "Off", "2x", "4x", "8x", "16x" };
 static const int V_ANISO[] = { 1, 2, 4, 8, 16 };
 
-#define NVIDEO 8
-static const VideoOpt VIDEO[NVIDEO] = {
+#define NVIDEO 10
+#define V_BORDER_ROW 3
+static VideoOpt VIDEO[NVIDEO] = {
     { "Render Scale",       "resolution_scale", 5, T_RES,     V_RES,    0 },
     { "Fullscreen",         "fullscreen",       2, T_OFFON,   V_OFFON,  1 },
-    { "Picture",            "picture",          3, T_PICTURE, V_COUNT,  0 },
+    { "Picture",            "picture",          7, T_PICTURE, V_PICTURE, 0 },
+    { "Border",             "border",           1, T_BORDER,  V_BORDER, 0 },       /* stored by name */
+    { "Button icons",       "prompts",          9, T_PROMPTS, V_PROMPTS, 0 },
     { "VSync",              "vsync",            2, T_OFFON,   V_OFFON,  1 },
     { "Frame Rate",         "frame_rate",       6, T_FPS,     V_FPS,    1 },
     { "SMAA Ultra",         "smaa",             2, T_OFFON,   V_OFFON,  0 },
@@ -184,14 +195,29 @@ static void load_keys(void)
     }
 }
 
+static void video_borders(const char *ini)
+{
+    char dir[MAX_PATH], *sl;
+    int i;
+    GetModuleFileNameA(NULL, dir, sizeof dir);
+    if ((sl = strrchr(dir, '\\')) != NULL) *sl = 0;
+    strncat(dir, "\\borders", sizeof dir - strlen(dir) - 1);
+    nhl_border_init(dir, NULL, ini);
+    VIDEO[V_BORDER_ROW].count = nhl_border_count();
+    VIDEO[V_BORDER_ROW].def = nhl_border_count() > 1;
+    for (i = 0; i < nhl_border_count(); i++) { T_BORDER[i] = nhl_border_name(i); V_BORDER[i] = i; }
+}
+
 static void load_video(void)
 {
     char path[MAX_PATH];
     int i, j;
     ini_path("settings.ini", path, sizeof path);
+    video_borders(path);
     for (i = 0; i < NVIDEO; i++) {
         int v = (int)GetPrivateProfileIntA("display", VIDEO[i].key, -1000, path);
         int pick = VIDEO[i].def;
+        if (i == V_BORDER_ROW) v = nhl_border;
         if (v == -1000 && !strcmp(VIDEO[i].key, "smaa"))   /* an older file with MSAA on: SMAA on */
             v = (int)GetPrivateProfileIntA("display", "msaa", 1, path) > 1;
         if (v == -1000 && !strcmp(VIDEO[i].key, "picture"))   /* an older file: Stretch image */
@@ -254,6 +280,7 @@ static int save_video(void)
     int i, ok = 1;
     ini_path("settings.ini", path, sizeof path);
     for (i = 0; i < NVIDEO; i++) {
+        if (i == V_BORDER_ROW) { ok &= WritePrivateProfileStringA("display", "border", nhl_border_name(s_vsel[i]), path); continue; }
         snprintf(val, sizeof val, "%d", VIDEO[i].value[s_vsel[i]]);
         ok &= WritePrivateProfileStringA("display", VIDEO[i].key, val, path);
     }
@@ -364,17 +391,18 @@ static void draw_extras(HDC dc, const RECT *a)
 
 static void draw_video(HDC dc, const RECT *a)
 {
-    int i, rh = px(40), y = a->top + px(4);
+    int i, rh = px(33), y = a->top;
     for (i = 0; i < NVIDEO; i++) {
         RECT row, l, r;
-        SetRect(&row, a->left, y, a->right, y + rh - px(6));
+        SetRect(&row, a->left, y, a->right, y + rh - px(4));
         hz_option_row(dc, &s_f, &row, VIDEO[i].label, VIDEO[i].text[s_vsel[i]],
                       !s_in_buttons && s_sel == i, s_hover_row == i, 0, &l, &r);
         add_hit(i, -1, &l); add_hit(i, -2, &r); add_hit(i, 2, &row);
         y += rh;
     }
     draw_note(dc, a->left + px(8), y + px(8), a->right - px(8), a->bottom,
-              "Render Scale: 1x is the Xbox's own size. Widescreen shows more of the rink at both sides, and the menus fill the screen. "
+              "Render Scale: 1x is the Xbox's own size. A Picture wider than 4:3 shows more of the rink; a Border fills what it leaves of the screen "
+              "(make your own: borders\\README.txt). Button icons: Auto follows the controller or keyboard you use. "
               "A higher Frame Rate keeps the game's speed. SMAA Ultra smooths jagged edges; Sharpening makes the picture crisper.", HZ_DIM);
 }
 

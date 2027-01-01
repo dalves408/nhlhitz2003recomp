@@ -25,6 +25,7 @@
 #include <windows.h>
 #endif
 #include "nhl_keymap.h"
+#include "../src/prompts.h"
 #ifdef _WIN32
 #include "nhl_data_dir.h"
 #endif
@@ -263,6 +264,16 @@ void xbox_InputKeyboardBindings(InputBindings *b)
     }
 }
 
+/* For the button icons (src/prompts.c): the key of one row of the map. */
+int nhl_keymap_key(int row)
+{
+    InputBindings b;
+    if (!s_ovr_loaded) xbox_InputKeyboardBindings(&b);
+    if (row < 0 || (size_t)row >= xbox_key_map_count) return 0;
+    if (row < NHL_KEYMAP_COUNT && s_ovr_set[row]) return s_ovr[row][0] ? s_ovr[row][0] : s_ovr[row][1];
+    return xbox_key_map[row].vk[0];
+}
+
 void xbox_InputKeyboardState(XBOX_INPUT_STATE *out)
 {
     static DWORD packet;
@@ -279,6 +290,11 @@ void xbox_InputKeyboardState(XBOX_INPUT_STATE *out)
      * these as a pressure never sees a press if they are 1), stick keys
      * are full deflection and opposite keys cancel. */
     xbox_InputMap_KeysResolve(&b, down, &out->Gamepad);
+    {   /* the keyboard was used: the game shows its keys (src/prompts.c) */
+        int i, used = out->Gamepad.wButtons || out->Gamepad.sThumbLX || out->Gamepad.sThumbLY;
+        for (i = 0; i < 8; i++) used |= out->Gamepad.bAnalogButtons[i];
+        if (used) nhl_prompts_used(0, NPS_KEYBOARD);
+    }
 
     /* The title's input layer looks for button edges, so the packet number
      * has to move whenever the state does or a press is never noticed. */

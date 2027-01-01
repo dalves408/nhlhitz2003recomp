@@ -8,18 +8,27 @@
 #include <sys/stat.h>
 #include <unistd.h>
 #include "gl_overlay_font.h"
+#include "borders.h"
 #include "online_menu.h"        /* the F1 menu's ONLINE tab, shared with Windows */
 extern int netplay_on(void);   /* netplay.c */
 extern int netplay_lobby_state(void);
 extern volatile int nhl_input_block;
 extern void xbox_set_vblank_hz(unsigned hz);
-enum{IT_RES,IT_FS,IT_STRETCH,IT_VSYNC,IT_FPS,IT_AA,IT_SHARP,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
+/* A phone or tablet: the whole screen in its own shape, every pixel of it. */
+#ifdef __ANDROID__
+#define DEF_SCALE 0
+#define DEF_PICTURE PIC_FILL
+#else
+#define DEF_SCALE 1
+#define DEF_PICTURE PIC_4_3
+#endif
+static void ov_borders_load(void);static uint32_t *ov_prompts_load(const char *name,int *w,int *h);
+enum{IT_RES,IT_FS,IT_PIC,IT_BORDER,IT_PROMPTS,IT_VSYNC,IT_FPS,IT_AA,IT_SHARP,IT_ANISO,IT_HIRES,IT_CLOSE,IT_QUIT,SET_ITEMS};
 static const unsigned SET_FPS_HZ[6]={30,60,120,144,240,0};
-static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Picture","VSync","Frame Rate","SMAA Ultra","Sharpening","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
-static const char *const SET_RES[5]={"1x  640x480 (Native)","2x  1280x960","3x  1920x1440","4x  2560x1920","5x  3200x2400"};
+static const char *const SET_LABEL[SET_ITEMS]={"Render Scale","Fullscreen","Picture","Border","Button icons","VSync","Frame Rate","SMAA Ultra","Sharpening","Anisotropic filter","Hi-res textures","Close menu","Quit game"};
+static const char *const SET_RES[6]={"Screen","1x  640x480 (Native)","2x  1280x960","3x  1920x1440","4x  2560x1920","5x  3200x2400"};
 static const char *const SET_OFFON[2]={"Off","On"};
 static const char *const SET_ANISO[5]={"Off","2x","4x","8x","16x"};
-static const char *const SET_STRETCH[3]={"4:3 (original)","Widescreen 16:9","Stretched to fit"};
 static const char *const SET_SHARP[4]={"Off","Low","Medium","High"};
 static const char *const SET_FPS[6]={"30","60 (original)","120","144","240","Uncapped"};
 static int ov_mode;            /* 0 none, 1 quit prompt, 2 settings, 3 restart prompt (item 25), 4 the online connection screen */
@@ -27,13 +36,7 @@ static int ov_ex;   /* the EXTRAS page's option */
 static int ov_page,ov_tabs,ov_paused;   /* F1: PG_SETTINGS, PG_ONLINE or PG_EXTRAS; the cursor is on the tabs; the overlay holds the game */
 static int net_stage,net_sel,net_waited,net_left;static char net_name[40];
 static void ov_restart(void);
-static int s_stretch,s_sharpen,s_vsync,s_fpsi=1,s_hires,s_hires_boot,s_scale_cfg=1;
-/* The largest 4:3 (or, while the widescreen picture is on, 16:9) area of a w x h window, or all of it. */
-static void pic_fit(int w,int h,int *vw,int *vh)
-{
-    int n=nhl_wide_now?16:4,d=nhl_wide_now?9:3;
-    *vw=w;*vh=w*d/n;if(*vh>h){*vh=h;*vw=h*n/d;}if(s_stretch){*vw=w;*vh=h;}
-}
+static int s_sharpen,s_vsync,s_fpsi=1,s_hires,s_hires_boot,s_scale_cfg=1;
 /* F1 "Sharpening": shows the picture through a small program (as in backend_d3d11.c): away from the average of the
  * four neighbours, less where there is strong contrast already, never past the darkest and brightest of them. */
 static int sharpen_show(GLuint tex,int tw,int th,int x,int y,int vw,int vh)
@@ -112,7 +115,7 @@ static void ov_settings_load(void)
     if(!getcwd(ov_cwd,sizeof ov_cwd))ov_cwd[0]=0;
     om_init(ov_cfg_path,ov_restart);   /* [online]; starting or leaving an online game restarts through ov_restart */
     int present_env=getenv("RECOMP_PRESENT_HZ")!=NULL;
-    env_default("RECOMP_RENDER_SCALE",cfg_get("resolution_scale",1));
+    env_default("RECOMP_RENDER_SCALE",cfg_get("resolution_scale",DEF_SCALE));
     env_default("RECOMP_GL_FULLSCREEN",cfg_get("fullscreen",0)!=0);
     {   /* A new install (no settings.ini yet) starts with VSync on, as on Windows: an existing file is left alone. */
         char sp[4096];
@@ -126,15 +129,21 @@ static void ov_settings_load(void)
     {int hz=cfg_get("frame_rate",60);s_fpsi=fps_index(hz);
      if(!present_env){env_default("RECOMP_PRESENT_HZ",(int)SET_FPS_HZ[s_fpsi]);
         if(SET_FPS_HZ[s_fpsi]&&SET_FPS_HZ[s_fpsi]!=60)xbox_set_vblank_hz(SET_FPS_HZ[s_fpsi]);}}
-    {int pic=cfg_get("picture",cfg_get("stretch",0)?2:0);   /* 0 4:3, 1 widescreen, 2 stretched; an older file has stretch=1 */
-     s_stretch=pic==2;nhl_ex_load(cfg_get_s);if(!nhl_wide_on)nhl_wide_on=pic==1;}
+    nhl_ex_load(cfg_get_s);nhl_pic_load(cfg_get_s,DEF_PICTURE);
+    ov_borders_load();nhl_prompts_set(getenv("RECOMP_PROMPTS")?atoi(getenv("RECOMP_PROMPTS")):cfg_get("prompts",0));nhl_prompts_init(ov_prompts_load);
     s_sharpen=getenv("RECOMP_SHARPEN")?atoi(getenv("RECOMP_SHARPEN")):cfg_get("sharpen",0);if(s_sharpen<0||s_sharpen>3)s_sharpen=0;
     s_hires=getenv("RECOMP_HIRES")?atoi(getenv("RECOMP_HIRES"))!=0:cfg_get_s("textures","enabled",0)!=0;s_hires_boot=s_hires;
-    {const char *rs=getenv("RECOMP_RENDER_SCALE");int sc=rs?atoi(rs):cfg_get("resolution_scale",1);if(sc<2&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);}}   /* item 27: 1x means hi-res off */
+    {const char *rs=getenv("RECOMP_RENDER_SCALE");int sc=rs?atoi(rs):cfg_get("resolution_scale",DEF_SCALE);if(sc==1&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);}}   /* item 27: 1x means hi-res off */
 }
 static int msaa_clamp(int want)
 {   /* the most samples, up to the choice, the context supports (as msaa_effective) */
     GLint mx=1;glGetIntegerv(GL_MAX_SAMPLES,&mx);int n=want>=8?8:want>=4?4:want>=2?2:1;while(n>1&&n>mx)n>>=1;return n;
+}
+/* "Screen" with the size it comes to */
+static int ov_res_text(char *o,size_t n)
+{
+    int w,h,vw,vh;SDL_GL_GetDrawableSize(window,&w,&h);nhl_pic_fit(w,h,&vw,&vh);
+    snprintf(o,n,"Screen  %dx%d",vw,vh);return 1;
 }
 static void ov_settings_after_init(void)
 {
@@ -142,7 +151,7 @@ static void ov_settings_after_init(void)
     {const char *s=getenv("RECOMP_SMAA");smaa_on=s&&atoi(s)!=0;if(smaa_on)fprintf(stderr,"[GL-SMAA] on\n");}
     const char *v=getenv("RECOMP_GL_VSYNC");s_vsync=v&&atoi(v)!=0;
     s_fpsi=fps_index((int)present_hz);s_scale_cfg=(int)scale;
-    {const char *s=getenv("RECOMP_RENDER_SCALE");if(s&&atoi(s)>=1&&atoi(s)<=5)s_scale_cfg=atoi(s);}
+    {const char *s=getenv("RECOMP_RENDER_SCALE");if(s&&atoi(s)>=0&&atoi(s)<=5)s_scale_cfg=atoi(s);}
 }
 static void ov_apply_swap(void)
 {   /* the JOJO item 5 cap-sync choice follows the frame rate, as at start-up */
@@ -154,27 +163,27 @@ static void ov_apply_swap(void)
 }
 static int aniso_index(void){return anisotropy>=16?4:anisotropy>=8?3:anisotropy>=4?2:anisotropy>=2?1:0;}
 /* item 27: at Render Scale 1x (or with no pack) hi-res is off, dark and skipped, as backend_d3d11.c */
-static int set_disabled(int i){return i==IT_HIRES&&(s_scale_cfg<2||!hitz_gl_pack_available(5));}
+static int set_disabled(int i){return i==IT_HIRES&&(s_scale_cfg==1||!hitz_gl_pack_available(5));}
 static int set_count(int i)
 {
-    switch(i){case IT_RES:case IT_ANISO:return 5;case IT_FPS:return 6;case IT_STRETCH:return 3;case IT_SHARP:return 4;
+    switch(i){case IT_ANISO:return 5;case IT_RES:case IT_FPS:return 6;case IT_PIC:return PIC_COUNT;case IT_BORDER:return nhl_border_count();case IT_PROMPTS:return nhl_prompts_count();case IT_SHARP:return 4;
     case IT_AA:case IT_FS:case IT_VSYNC:case IT_HIRES:return 2;}return 0;
 }
 static int set_get(int i)
 {
-    switch(i){case IT_RES:return s_scale_cfg-1;case IT_FS:return (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN_DESKTOP)?1:0;
-    case IT_STRETCH:return s_stretch?2:nhl_wide_on?1:0;case IT_SHARP:return s_sharpen;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return smaa_on;case IT_HIRES:return s_hires;}
+    switch(i){case IT_RES:return s_scale_cfg;case IT_FS:return (SDL_GetWindowFlags(window)&SDL_WINDOW_FULLSCREEN_DESKTOP)?1:0;
+    case IT_PIC:return nhl_pic_place(nhl_pic);case IT_BORDER:return nhl_border;case IT_PROMPTS:return nhl_prompts;case IT_SHARP:return s_sharpen;case IT_VSYNC:return s_vsync;case IT_FPS:return s_fpsi;case IT_ANISO:return aniso_index();case IT_AA:return smaa_on;case IT_HIRES:return s_hires;}
     return 0;
 }
 static const char *set_text(int i)
 {
     static char b[96];int v=set_get(i);
     switch(i){
-    case IT_RES:return SET_RES[v];
-    case IT_STRETCH:return SET_STRETCH[v];case IT_SHARP:return SET_SHARP[v];case IT_FPS:return SET_FPS[v];case IT_ANISO:return SET_ANISO[v];
+    case IT_RES:if(!v&&!ov_res_text(b,sizeof b))break;return v?SET_RES[v]:b;
+    case IT_PIC:return nhl_pic_name[nhl_pic];case IT_BORDER:return nhl_border_name(v);case IT_PROMPTS:return nhl_prompts_name(v);case IT_SHARP:return SET_SHARP[v];case IT_FPS:return SET_FPS[v];case IT_ANISO:return SET_ANISO[v];
     case IT_FS:case IT_VSYNC:case IT_AA:return SET_OFFON[v];
     case IT_HIRES:{   /* JOJO item 24: plain On/Off when it matches this session's pack state */
-        if(s_scale_cfg<2)return "Off (Needs 2x+)";   /* item 27: everything applies live */
+        if(s_scale_cfg==1)return "Off (Needs 2x+)";   /* item 27: everything applies live */
         if(!hitz_gl_pack_available(5))return "Off (no pack)";
         return SET_OFFON[v];}}
     return "";
@@ -182,10 +191,12 @@ static const char *set_text(int i)
 static void set_put(int i,int v)
 {
     switch(i){
-    case IT_RES:s_scale_cfg=v+1;cfg_put("resolution_scale",s_scale_cfg);scale_want=(unsigned)s_scale_cfg;
-        if(s_scale_cfg<2&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);hitz_gl_pack_set_live(0);textures_flush();}break;   /* 1x turns hi-res off */   /* item 27: targets rebuilt after this frame */
+    case IT_RES:s_scale_cfg=v;cfg_put("resolution_scale",s_scale_cfg);fit_want=!v;if(v)scale_want=(unsigned)v;
+        if(s_scale_cfg==1&&s_hires){s_hires=0;cfg_put_s("textures","enabled",0);hitz_gl_pack_set_live(0);textures_flush();}break;   /* 1x turns hi-res off */   /* item 27: targets rebuilt after this frame */
     case IT_FS:SDL_SetWindowFullscreen(window,v?SDL_WINDOW_FULLSCREEN_DESKTOP:0);cfg_put("fullscreen",v);break;
-    case IT_STRETCH:s_stretch=v==2;nhl_wide_on=v==1;cfg_put("picture",v);break;
+    case IT_PIC:nhl_pic_set(nhl_pic_order[v]);cfg_put("picture",nhl_pic);break;
+    case IT_BORDER:nhl_border_set(v);break;
+    case IT_PROMPTS:nhl_prompts_set(v);cfg_put("prompts",v);break;
     case IT_SHARP:s_sharpen=v;cfg_put("sharpen",v);break;
     case IT_VSYNC:s_vsync=v;cfg_put("vsync",v);ov_apply_swap();break;
     case IT_FPS:s_fpsi=v;present_hz=SET_FPS_HZ[v];cfg_put("frame_rate",(int)SET_FPS_HZ[v]);xbox_set_vblank_hz(SET_FPS_HZ[v]?SET_FPS_HZ[v]:60);ov_apply_swap();break;
@@ -206,37 +217,61 @@ typedef struct{float x,y,u,v,r,g,b,a;}OvVert;
 #ifndef HITZ_UI_ART_DIR
 #define HITZ_UI_ART_DIR ""
 #endif
-enum{OV_ART_BACK=2,OV_ART_WORDMARK,OV_ART_PUCK,OV_TEX_N};
+enum{OV_ART_BACK=2,OV_ART_WORDMARK,OV_ART_PUCK,OV_ART_BORDER,OV_ART_ICONS,OV_TEX_N};
 static GLuint ov_prog,ov_vao,ov_vbo,ov_tex[OV_TEX_N];static GLint ov_usz,ov_umode;
 static int ov_art_w[OV_TEX_N],ov_art_h[OV_TEX_N];
 static OvVert ov_buf[24000];static int ov_n,ov_cur;
 static float ov_sw,ov_sh,ov_alpha=1;   /* ov_alpha: all of it, for the chat pop-up's fade */
 /* RGBA, from $HITZ_UI_ART, ../ui/art beside the player (the packaged layout) or the source tree */
+static int ov_png(int slot,const char *path)
+{
+    png_image im;memset(&im,0,sizeof im);im.version=PNG_IMAGE_VERSION;
+    if(!png_image_begin_read_from_file(&im,path))return 0;
+    im.format=PNG_FORMAT_RGBA;
+    unsigned char *px=im.width>8192||im.height>8192?NULL:malloc(PNG_IMAGE_SIZE(im));
+    if(!px||!png_image_finish_read(&im,NULL,px,0,NULL)){free(px);png_image_free(&im);return 0;}
+    glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,ov_tex[slot]);
+    glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,(GLsizei)im.width,(GLsizei)im.height,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
+    glGenerateMipmap(GL_TEXTURE_2D);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+    ov_art_w[slot]=(int)im.width;ov_art_h[slot]=(int)im.height;free(px);
+    return 1;
+}
+/* One of ui/art/prompts for prompts.c: 0xAARRGGBB pixels. */
+static int ov_art_dirs(const char *dirs[3]);
+static uint32_t *ov_prompts_load(const char *name,int *w,int *h)
+{
+    const char *dirs[3];char path[4096];ov_art_dirs(dirs);
+    for(int d=0;d<3;d++){
+        png_image im;memset(&im,0,sizeof im);im.version=PNG_IMAGE_VERSION;
+        if(!dirs[d]||!*dirs[d])continue;
+        snprintf(path,sizeof path,"%s/prompts/%s",dirs[d],name);
+        if(!png_image_begin_read_from_file(&im,path))continue;
+        im.format=PNG_FORMAT_BGRA;
+        uint32_t *px=im.width>4096||im.height>4096?NULL:malloc(PNG_IMAGE_SIZE(im));
+        if(!px||!png_image_finish_read(&im,NULL,px,0,NULL)){free(px);png_image_free(&im);continue;}
+        *w=(int)im.width;*h=(int)im.height;return px;
+    }
+    return NULL;
+}
 static int ov_art_load(int slot,const char *name)
 {
-    char path[4096],exe[4096];const char *env=getenv("HITZ_UI_ART");png_image im;
-    const char *dirs[3]={env,NULL,HITZ_UI_ART_DIR};
-    ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
-    static char beside[4096];
-    if(n>0){char *sl;exe[n]=0;sl=strrchr(exe,'/');if(sl){*sl=0;snprintf(beside,sizeof beside,"%s/../ui/art",exe);dirs[1]=beside;}}
+    char path[4096];const char *dirs[3];ov_art_dirs(dirs);
     for(int d=0;d<3;d++){
         if(!dirs[d]||!*dirs[d])continue;
         snprintf(path,sizeof path,"%s/%s",dirs[d],name);
-        memset(&im,0,sizeof im);im.version=PNG_IMAGE_VERSION;
-        if(!png_image_begin_read_from_file(&im,path))continue;
-        im.format=PNG_FORMAT_RGBA;
-        unsigned char *px=malloc(PNG_IMAGE_SIZE(im));
-        if(!px){png_image_free(&im);return 0;}
-        if(!png_image_finish_read(&im,NULL,px,0,NULL)){free(px);png_image_free(&im);continue;}
-        glBindTexture(GL_TEXTURE_2D,ov_tex[slot]);
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,(GLsizei)im.width,(GLsizei)im.height,0,GL_RGBA,GL_UNSIGNED_BYTE,px);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
-        ov_art_w[slot]=(int)im.width;ov_art_h[slot]=(int)im.height;free(px);
-        return 1;
+        if(ov_png(slot,path))return 1;
     }
     fprintf(stderr,"[GL-OVERLAY] %s not found: plain drawing\n",name);
     return 0;
+}
+static int ov_art_dirs(const char *dirs[3])
+{
+    static char beside[4200];char exe[4096];ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
+    dirs[0]=getenv("HITZ_UI_ART");dirs[1]=NULL;dirs[2]=HITZ_UI_ART_DIR;
+    if(n>0){char *sl;exe[n]=0;sl=strrchr(exe,'/');if(sl){*sl=0;snprintf(beside,sizeof beside,"%s/../ui/art",exe);dirs[1]=beside;}}
+    return 3;
 }
 static void ov_gl_init(void)
 {
@@ -396,9 +431,19 @@ static void ov_option(float x0,float y0,float x1,float y1,const char *label,cons
 static void ov_hints(float x0,float x1,float cy,float h,const char *a,const char *b,const char *keys,float s)
 {
     const char *lab[2]={a,b};const char *btn[2]={"A","B"};unsigned col[2]={0x40BA34,0xDE2622};float x=x0;
+    static int made=-1;int st=nhl_prompts_style(-1)+1;       /* the device's own icons for A and B */
+    if(made!=st){uint32_t *px=malloc(2*96*96*4);made=st;ov_art_w[OV_ART_ICONS]=0;
+        if(px&&nhl_prompts_icon(NPB_A,96,px)&&nhl_prompts_icon(NPB_B,96,px+96*96)){
+            ov_flush();glActiveTexture(GL_TEXTURE0);glBindTexture(GL_TEXTURE_2D,ov_tex[OV_ART_ICONS]);ov_cur=-1;
+            glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,96,192,0,GL_BGRA,GL_UNSIGNED_BYTE,px);glGenerateMipmap(GL_TEXTURE_2D);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR_MIPMAP_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_S,GL_CLAMP_TO_EDGE);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_WRAP_T,GL_CLAMP_TO_EDGE);
+            ov_art_w[OV_ART_ICONS]=96;ov_art_h[OV_ART_ICONS]=192;}
+        free(px);}
     for(int i=0;i<(b?2:1);i++){
-        ov_rect(x,cy-h/2,x+h,cy+h/2,col[i],1);ov_box_edge(x,cy-h/2,x+h,cy+h/2,1*s,OV_CHROME);
-        ov_text(1,btn[i],h*0.8f,x,x+h,cy,1,OV_WHITE);x+=h+6*s;
+        if(ov_art_w[OV_ART_ICONS]){float g=h*1.35f;ov_quad(OV_ART_ICONS,x-(g-h)/2,cy-g/2,x+h+(g-h)/2,cy+g/2,0,i*0.5f,1,i*0.5f+0.5f,0xFFFFFF,1);}
+        else{ov_rect(x,cy-h/2,x+h,cy+h/2,col[i],1);ov_box_edge(x,cy-h/2,x+h,cy+h/2,1*s,OV_CHROME);ov_text(1,btn[i],h*0.8f,x,x+h,cy,1,OV_WHITE);}
+        x+=h+6*s;
         ov_text(0,lab[i],h*0.8f,x,x1,cy,0,OV_WHITE);x+=ov_text_w(0,lab[i],h*0.8f)+22*s;}
     ov_text(1,keys,ov_fit(1,keys,h*0.62f,x1-x),x,x1,cy,2,OV_TEXT);
 }
@@ -437,6 +482,43 @@ static void ov_gl_end(void)
     ov_flush();glDisable(GL_BLEND);glBindBuffer(GL_ARRAY_BUFFER,vbo);glBindVertexArray(vao);
     program=0;state_valid=0;bound_framebuffer=~0u;viewport_w=viewport_h=0;pack_invalidate_bindings(0);for(int i=0;i<4;i++)bound_samplers[i]=~0u;
 }
+/* Where the borders are: $HITZ_BORDERS, or ../borders beside the player, or the source tree; and the player's own in
+ * the data folder's "borders", which gets the how-to. */
+static void ov_borders_load(void)
+{
+    char exe[4096],ship[4200]="",own[4096],rd[4300],to[4300],ini[4096];const char *e=getenv("HITZ_BORDERS");
+    ssize_t n=readlink("/proc/self/exe",exe,sizeof exe-1);
+    if(!ov_cfg_path(ini,sizeof ini))return;
+    if(e&&*e)snprintf(ship,sizeof ship,"%s",e);
+    else if(n>0){char *sl;exe[n]=0;if((sl=strrchr(exe,'/')))*sl=0;snprintf(ship,sizeof ship,"%s/../borders",exe);}
+    if(access(ship,F_OK))snprintf(ship,sizeof ship,"%s/../../borders",HITZ_UI_ART_DIR);
+    snprintf(own,sizeof own,"%s",ini);{char *sl=strrchr(own,'/');snprintf(sl,sizeof own-(size_t)(sl-own),"/borders");}
+    mkdir(own,0755);
+    snprintf(rd,sizeof rd,"%s/README.txt",ship);snprintf(to,sizeof to,"%s/README.txt",own);
+    if(access(to,F_OK)){FILE *a=fopen(rd,"rb"),*b=a?fopen(to,"wb"):NULL;int c;if(b){while((c=fgetc(a))!=EOF)fputc(c,b);fclose(b);}if(a)fclose(a);}
+    nhl_border_init(ship,own,ini);
+    fprintf(stderr,"[GL] borders: %d, in use: %s\n",nhl_border_count()-1,nhl_border_name(nhl_border));
+}
+/* The chosen border in the part of the window the picture leaves free: only the strips, the rest would be hidden. */
+static void ov_border(int w,int h,int vw,int vh)
+{
+    static int have=-1;
+    if(!nhl_border||(w-vw<4&&h-vh<4))return;
+    ov_gl_begin(w,h);
+    if(have!=nhl_border){have=nhl_border;ov_art_w[OV_ART_BORDER]=0;
+        if(!ov_png(OV_ART_BORDER,nhl_border_path(have)))fprintf(stderr,"[GL] border %s: not a picture that can be read\n",nhl_border_path(have));}
+    if(ov_art_w[OV_ART_BORDER]>0){
+        int bw=ov_art_w[OV_ART_BORDER],bh=ov_art_h[OV_ART_BORDER],x=(w-vw)/2,y=(h-vh)/2;float u0,v0,u1,v1;
+        nhl_border_cover(bw,bh,w,h,&u0,&v0,&u1,&v1);
+        for(int i=0;i<4;i++){
+            float q[4]={i==1?x+vw:0,i==3?y+vh:0,i==0?x:w,i==2?y:h};
+            if(i<2?w-vw<2:h-vh<2)continue;
+            ov_quad(OV_ART_BORDER,q[0],q[1],q[2],q[3],(u0+(u1-u0)*q[0]/w)/bw,(v0+(v1-v0)*q[1]/h)/bh,(u0+(u1-u0)*q[2]/w)/bw,(v0+(v1-v0)*q[3]/h)/bh,0xFFFFFF,1);}
+        float s=h/720.f;                                            /* the picture's edge: a soft shadow */
+        for(int i=3;i>0;i--)ov_rect(x-i*3*s,y-i*3*s,x+vw+i*3*s,y+vh+i*3*s,0,0.3f);
+    }
+    ov_gl_end();
+}
 /* The chat pop-up over the running game: 5 s, fading in and out. */
 static void ov_toast(int cw,int ch)
 {
@@ -470,7 +552,7 @@ static void ov_draw(int cw,int ch)
     }else{
         float dw=cw*0.92f;if(dw>ch*1.25f)dw=ch*1.25f;float s=dw/760.f,dh=600*s;
         if(dh>ch*0.96f){dh=ch*0.96f;s=dh/600.f;dw=760*s;}
-        float dx=(cw-dw)/2,dy=(ch-dh)/2,x0=dx+30*s,x1=dx+dw-30*s,y=dy+108*s,rh=40*s;
+        float dx=(cw-dw)/2,dy=(ch-dh)/2,x0=dx+30*s,x1=dx+dw-30*s,y=dy+108*s,rh=385*s/IT_CLOSE;
         ov_frame(dx,dy,dx+dw,dy+dh,s);
         ov_brand(dx+18*s,dy+12*s,78*s);
         Od o={s,dx,dy};od_tabs(&o,354,ov_page,ov_page==PG_ONLINE?om_sel()<0:ov_tabs);
@@ -677,9 +759,10 @@ static int ov_event(const SDL_Event *e)
 }
 static void ov_blit_frame(Target *r,int w,int h)
 {
-    int vw,vh;pic_fit(w,h,&vw,&vh);
+    int vw,vh;nhl_pic_screen(w,h);nhl_pic_fit(w,h,&vw,&vh);
     glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
-    glBindFramebuffer(GL_READ_FRAMEBUFFER,smaa_shown(r));glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
+    ov_border(w,h,vw,vh);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;
+    glBindFramebuffer(GL_READ_FRAMEBUFFER,smaa_shown(r));glBlitFramebuffer(0,0,PXW(r->w),PXH(r->h),(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);
 }
 /* Dev-only on-screen FPS HUD. All fields (FPS, CPU, GPU, draws) refresh
  * together every ~500 ms (2 Hz averaged) — not every frame.

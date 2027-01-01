@@ -72,15 +72,32 @@ def key_name(vk):
 
 T_RES = ["1x  640x480 (Native)", "2x  1280x960", "3x  1920x1440", "4x  2560x1920", "5x  3200x2400"]
 T_OFFON = ["Off", "On"]
-T_PICTURE = ["4:3 (original)", "Widescreen 16:9", "Stretched to fit"]; T_SHARP = ["Off", "Low", "Medium", "High"]
+T_PICTURE = ["4:3 (original)", "3:2", "16:10", "16:9", "21:9", "Whole screen", "Stretched 4:3"]; T_SHARP = ["Off", "Low", "Medium", "High"]
 T_FPS = ["30", "60 (original)", "120", "144", "240", "Uncapped"]
 T_ANISO = ["Off", "2x", "4x", "8x", "16x"]
-V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_ANISO = [1, 2, 4, 8, 16]; V_PICTURE = [0, 1, 2]; V_SHARP = [0, 1, 2, 3]
+V_RES = [1, 2, 3, 4, 5]; V_OFFON = [0, 1]; V_FPS = [30, 60, 120, 144, 240, 0]; V_ANISO = [1, 2, 4, 8, 16]; V_PICTURE = [0, 6, 3, 1, 4, 5, 2]; V_SHARP = [0, 1, 2, 3]
+T_PROMPTS = ["Auto", "Keyboard", "Xbox (original)", "Xbox 360", "Xbox One / Series", "PlayStation 4", "PlayStation 5",
+             "Switch Pro", "Switch Joy-Con"]
+
+def border_names():
+    """Off, and the pictures in the game's borders folder and the player's own, as native/src/borders.c lists them."""
+    here = os.path.dirname(os.path.abspath(__file__)); names = {}
+    for d in (os.path.join(here, "native", "borders"), os.path.join(here, "..", "native", "borders"),
+              os.path.join(os.path.dirname(ini_path()), "borders")):
+        try: files = os.listdir(d)
+        except OSError: continue
+        for f in files:
+            if f.lower().endswith(".png") and len(f) > 4 and not f.startswith("."): names[f[:-4].lower()] = f[:-4]
+    return ["Off"] + [names[k] for k in sorted(names)]
+
+T_BORDER = border_names()
 # label, key, texts, values, default index, available on Linux
 VIDEO = [
     ("Render Scale", "resolution_scale", T_RES, V_RES, 0, True),
     ("Fullscreen", "fullscreen", T_OFFON, V_OFFON, 0, True),
     ("Picture", "picture", T_PICTURE, V_PICTURE, 0, True),
+    ("Border", "border", T_BORDER, T_BORDER, min(1, len(T_BORDER) - 1), True),       # stored by name
+    ("Button icons", "prompts", T_PROMPTS, list(range(9)), 0, True),
     ("VSync", "vsync", T_OFFON, V_OFFON, 0, True),
     ("Frame Rate", "frame_rate", T_FPS, V_FPS, 1, True),
     ("SMAA Ultra", "smaa", T_OFFON, V_OFFON, 0, True),
@@ -125,13 +142,13 @@ class App:
                   wraplength=540).place(x=20, y=14)
         self.combos = []
         for i, (label, key, texts, values, d, ok) in enumerate(VIDEO):
-            y = 60 + i * 38
+            y = 52 + i * 34
             ttk.Label(vf, text=label).place(x=30, y=y + 4)
             c = ttk.Combobox(vf, values=texts if ok else ["Not available on Linux"], state="readonly" if ok else "disabled", width=34)
             c.place(x=220, y=y); self.combos.append(c)
-        ttk.Label(vf, text="Fullscreen starts the game in a borderless full-screen window. Widescreen shows more "
-                  "of the rink to the left and right; the menus fill the screen. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
-                  wraplength=540).place(x=20, y=60 + len(VIDEO) * 38 + 6)
+        ttk.Label(vf, text="Fullscreen starts the game in a borderless full-screen window. A Picture wider than 4:3 shows more "
+                  "of the rink; a Border fills what it leaves of the screen. Button icons: Auto follows the controller or keyboard you use. Hi-res textures need Render Scale 2x or higher. Changes made in the game's F1 menu apply at once.",
+                  wraplength=540).place(x=20, y=52 + len(VIDEO) * 34 + 4)
         ttk.Label(tf, text="Hi-res texture pack. Each kind can be switched off on its own.", wraplength=540).place(x=20, y=14)
         self.tex = []; self.texcb = []
         for i, (key, label, d) in enumerate(TEX):
@@ -228,12 +245,15 @@ class App:
             if not ok: c.set("Not available on Linux"); continue
             try: idx = nearest(values, cp.getint("display", key))
             except Exception: idx = d
+            if key == "border" and cp.has_option("display", key):
+                want = cp.get("display", key).lower()
+                idx = next((n for n, name in enumerate(values) if name.lower() == want), 0)
             if key == "frame_rate" and cp.has_option("display", key) and cp.getint("display", key) >= 360: idx = 5
             if key == "smaa" and not cp.has_option("display", "smaa"):   # an older file with MSAA on -> SMAA on
                 try: idx = 1 if cp.getint("display", "msaa") > 1 else 0
                 except Exception: idx = d
             if key == "picture" and not cp.has_option("display", "picture"):   # an older file: Stretch image
-                try: idx = 2 if cp.getint("display", "stretch") else 0
+                try: idx = values.index(2) if cp.getint("display", "stretch") else 0
                 except Exception: idx = d
             c.current(idx)
         for c, (label, key, texts) in zip(self.extras, EXTRAS):

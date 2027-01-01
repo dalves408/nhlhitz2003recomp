@@ -90,6 +90,8 @@ Source: "{#BuildDir}\config.exe"; DestDir: "{app}"; Flags: ignoreversion
 #if FileExists(BuildDir + "\SDL3.dll")
 Source: "{#BuildDir}\SDL3.dll"; DestDir: "{app}"; Flags: ignoreversion
 #endif
+; the pictures around the game's picture, and how to make one (players add their own here)
+Source: "..\borders\*"; DestDir: "{app}\borders"; Flags: ignoreversion
 ; third-party licenses (the same files go into the RecompLauncher ZIP: scripts/build_installer.py LICENSE_FILES)
 Source: "licenses\THIRD-PARTY.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion
 Source: "licenses\xxHash-LICENSE.txt"; DestDir: "{app}\LICENSES"; Flags: ignoreversion

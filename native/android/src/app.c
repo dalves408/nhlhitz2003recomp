@@ -114,6 +114,7 @@ void hitz_android_start(void)
     snprintf(p, sizeof p, "%s/game_files", s_dir); setenv("HITZ_GAME_DIR", p, 1);
     snprintf(p, sizeof p, "%s/app/shaders", s_dir); setenv("HITZ_SHADER_DIR", p, 1);
     snprintf(p, sizeof p, "%s/app/art", s_dir); setenv("HITZ_UI_ART", p, 1);
+    snprintf(p, sizeof p, "%s/app/borders", s_dir); setenv("HITZ_BORDERS", p, 1);
     snprintf(p, sizeof p, "%s/data/effects.txt", s_dir); setenv("RECOMP_GL_SHADER_PREWARM", p, 1);   /* built at the start, not mid-match */
     snprintf(p, sizeof p, "%s/restart.env", s_dir);     /* left by hitz_android_restart() for this start alone */
     env_file(p);

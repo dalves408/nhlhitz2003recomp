@@ -10,7 +10,7 @@
 # another source) defines the original name.
 function(nhl_wrap_generated_functions list_name)
     set(sources "${${list_name}}")
-    foreach(va 00037210 0018DDE0 0018DDB0 0007D550 0007D580 0007D5B0 0008CA70)
+    foreach(va 00037210 0018DDE0 0018DDB0 0007D550 0007D580 0007D5B0 0008CA70 0021B580)
         set(found FALSE)
         set(definition "void sub_${va}(void)\n{")
         foreach(src IN LISTS sources)

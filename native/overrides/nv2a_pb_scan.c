@@ -275,6 +275,7 @@ static int      s_pend_noninc;
  * follows. */
 extern volatile uint32_t *xbox_Nv2aRegPtr(uint32_t offset);
 #define NV2A_USER_DMA_GET 0x800044u
+#define NV2A_USER_DMA_PUT 0x800040u
 static uint32_t s_pub = 0xFFFFFFFFu;
 
 /* The title moved GET itself: XDK D3D resets the ring by writing DMA_PUT and
@@ -502,16 +503,40 @@ int nv2a_pb_scan_in_call(void) { return s_in_call; }
 /* RECOMP_PB_KICK_EARLY=1 (the default on phones): D3D's KickOff sets a bit and waits until the GPU clears it, which only
  * says that the GPU has seen the new commands, not that it has drawn them. Answered after the whole segment, the title
  * stood still while its last one was drawn, and the two took turns instead of working side by side. */
-static volatile uint32_t *kick_register(void)
+int nv2a_pb_kick_early(void)
 {
     static int on = -1;
-    static volatile uint32_t *r;
     if (on < 0) {
         const char *e = getenv("RECOMP_PB_KICK_EARLY");
         on = e && atoi(e) != 0;
     }
-    if (on && !r) r = xbox_Nv2aRegPtr(0x100410);
+    return on;
+}
+static volatile uint32_t *kick_register(void)
+{
+    static volatile uint32_t *r;
+    if (nv2a_pb_kick_early() && !r) r = xbox_Nv2aRegPtr(0x100410);
     return r;
+}
+
+/* A word that is no command, or a CALL to a place outside memory: the ring does not hold what the title wrote. Says what
+ * stands there (the first few times) instead of running into memory that does not exist. */
+#ifndef XBOX_CONTIG_SIZE
+#define XBOX_CONTIG_SIZE (64u * 1024u * 1024u)
+#endif
+#define PB_WINDOW_END (0x80000000u + XBOX_CONTIG_SIZE)
+static uint32_t s_seg_start, s_seg_end;
+static void pb_odd(const uint8_t *mem, uint32_t va, int in_call, const char *what)
+{
+    static int said;
+    uint32_t a = va - 24u * 4u, i;
+    volatile uint32_t *put = xbox_Nv2aRegPtr(NV2A_USER_DMA_PUT), *get = xbox_Nv2aRegPtr(NV2A_USER_DMA_GET);
+    if (said++ >= 6) return;
+    if (a < 0x80000000u) a = 0x80000000u;
+    fprintf(stderr, "[PB] %s at %08X%s, segment %08X-%08X, PUT %08X GET %08X\n", what, va, in_call ? " (called)" : "",
+            s_seg_start, s_seg_end, put ? *put : 0, get ? *get : 0);
+    for (i = 0; i < 32 && a + 4 * i < PB_WINDOW_END; i++)
+        fprintf(stderr, "%s%08X%s", a + 4 * i == va ? ">" : " ", *(const uint32_t *)(mem + a + 4 * i), i % 8 == 7 ? "\n" : "");
 }
 
 static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
@@ -520,9 +545,20 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
     const uint8_t *mem = (const uint8_t *)xbox_GetMemoryOffset();
     uint32_t words = 0;
     volatile uint32_t *kick = kick_register();
+    /* The title goes on while this runs, so it must know how far this has got: with GET standing at the segment's start
+     * it took the ring for free once its writing had passed that place, and wrote over commands not yet drawn. */
+    volatile uint32_t *get = kick && !in_call ? xbox_Nv2aRegPtr(NV2A_USER_DMA_GET) : NULL;
 
+    if (end_va > PB_WINDOW_END) end_va = PB_WINDOW_END;
     while (va < end_va && words < 0x100000u) {
         uint32_t w = *(const uint32_t *)(mem + va);
+        if (get) {
+#if defined(__aarch64__)
+            __atomic_store_n((uint32_t *)get, va & 0x0FFFFFFFu, __ATOMIC_RELEASE);      /* what was read is read before */
+#else
+            *get = va & 0x0FFFFFFFu;
+#endif
+        }
         if (kick && (*kick & 0x10000u))
             { static int full = -1; if (full < 0) { const char *e = getenv("RECOMP_PB_KICK_EARLY"); full = e && atoi(e) == 2; }
               if (full) xbox_Nv2aAckBusyBits(); else xbox_Nv2aAckKick(); }
@@ -539,6 +575,7 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
             }
             va = 0x80000000u | (target & 0x0FFFFFFFu);
             end_va = va + 0x400000u;
+            if (end_va > PB_WINDOW_END) end_va = PB_WINDOW_END;
             continue;
         }
         if ((w & 0xFFFF0003u) == 0x00020000u) {  /* RETURN */
@@ -549,6 +586,7 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
         if ((w & 3u) == 2u) {                    /* CALL */
             if (!in_call) {
                 uint32_t sub = 0x80000000u | ((w & 0xFFFFFFFCu) & 0x0FFFFFFFu);
+                if (sub >= PB_WINDOW_END) { pb_odd(mem, va - 4, 0, "CALL outside memory"); (*unknown)++; continue; }
                 s_tot_calls++;
                 s_in_call = 1;
                 words += pb_walk_segment(sub, sub + 0x400000u, 1, jumps, unknown);
@@ -580,6 +618,7 @@ static uint32_t pb_walk_segment(uint32_t va, uint32_t end_va, int in_call,
             }
             continue;
         }
+        pb_odd(mem, va - 4, in_call, "no command");
         (*unknown)++;
     }
     return words;
@@ -599,6 +638,7 @@ void nv2a_pb_scan_segment(uint32_t start_va, uint32_t end_va)
         extern void nv2a_pb_exec_walk_begin(void);
         nv2a_pb_exec_walk_begin();      /* the flip hold's vblank */
     }
+    s_seg_start = start_va; s_seg_end = end_va;
     words = pb_walk_segment(start_va, end_va, 0, &jumps, &unknown);
     /* Submit owned pending draws before the caller publishes consumed GET. */
     if (s_exec_enabled) nv2a_gpu_flush_pending();

@@ -15,6 +15,7 @@
 #include <time.h>
 #include "nv2a_pbx.h"
 #include "extras.h"
+#include "prompts.h"
 #include "input/keyboard_sdl.h"
 #include "texture_content_hash.h"
 #include "gl_texture_pack.h"
@@ -29,7 +30,7 @@ typedef struct { uint32_t va,w,h,format; GLuint fbo,color,depth,attached_depth; 
  * [display] msaa (1 off, 2, 4, 8) or RECOMP_GL_MSAA; off by default. */
 static int msaa=1,msaa_want=1;
 typedef struct { Nv2aTexture key; uint64_t hash; GLuint id; uint64_t used;
-    unsigned char *snapshot;size_t snapshot_size;int valid,pack_index;uint64_t watch_epoch;uint32_t sync;GLuint kept;unsigned calm; } Texture;
+    unsigned char *snapshot;size_t snapshot_size;int valid,pack_index,prompt;unsigned prompt_mips;uint64_t watch_epoch;uint32_t sync;GLuint kept;unsigned calm; } Texture;
 typedef struct { float p[4],color[4],d1[4],tc[4][4],fog; } Vertex;
 static SDL_Window *window;
 static SDL_GLContext context;
@@ -53,6 +54,11 @@ static uint32_t *pixels;
 static size_t pixel_cap;
 static FILE *frame_csv;
 static unsigned scale=1,scale_want=0;   /* item 27: F1 Render Scale is applied after the frame, like MSAA */
+/* Render Scale "Screen": the game's 640x480 picture is drawn at exactly the size it is shown with. `scale` is then the
+ * nearest whole number above, for what only comes in whole numbers (the texture pack). */
+static int fit_on,fit_want;static unsigned fit_w=640,fit_h=480,fit_new_w,fit_new_h;
+static inline unsigned PXW(unsigned w){return fit_on?(w*fit_w+320)/640:w*scale;}
+static inline unsigned PXH(unsigned h){return fit_on?(h*fit_h+240)/480:h*scale;}
 static unsigned sampled_mips=1;
 static float anisotropy=1;
 static HitzGlPackStats last_pack_stats;
@@ -85,6 +91,12 @@ static void texture_bind_unit(unsigned unit,GLuint id)
 {
     if(bound_textures[unit]!=id){texture_unit(unit);texture_bind(id);}
 }
+/* a new size for Render Scale "Screen": used when the frame is done (flip) */
+static void fit_set(int vw,int vh)
+{
+    if(vw<320||vh<240||(fit_on&&fit_w==(unsigned)vw&&fit_h==(unsigned)vh))return;
+    unsigned n=((unsigned)vh+479)/480;fit_new_w=(unsigned)vw;fit_new_h=(unsigned)vh;scale_want=n>5?5:n;
+}
 static void framebuffer_bind(GLuint id)
 {
     if(bound_framebuffer!=id){glBindFramebuffer(GL_FRAMEBUFFER,id);bound_framebuffer=id;}
@@ -95,7 +107,7 @@ static void resolve(Target *r)
     GLboolean sc=glIsEnabled(GL_SCISSOR_TEST);GLboolean cm[4];glGetBooleanv(GL_COLOR_WRITEMASK,cm);
     glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);
     glBindFramebuffer(GL_READ_FRAMEBUFFER,r->msfbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,r->fbo);bound_framebuffer=~0u;
-    glBlitFramebuffer(0,0,r->w*scale,r->h*scale,0,0,r->w*scale,r->h*scale,GL_COLOR_BUFFER_BIT,GL_NEAREST);
+    glBlitFramebuffer(0,0,PXW(r->w),PXH(r->h),0,0,PXW(r->w),PXH(r->h),GL_COLOR_BUFFER_BIT,GL_NEAREST);
     if(sc)glEnable(GL_SCISSOR_TEST);glColorMask(cm[0],cm[1],cm[2],cm[3]);
     r->dirty=0;
 }
@@ -198,8 +210,14 @@ static void select_program(const Nv2aCombiner *rc,GLuint vs,const Nv2aRenderStat
         if(rs->alpha_test_enable&&func<7)key[36]|=RCV_ATEST|func;
         if(iceclear<0)key[36]|=RCV_WARP;else if(iceclear>0&&rc)key[36]|=RCV_CLEAR;
     }
-    if(active_program&&active_program->vs==vs&&!active_program->generic&&!memcmp(key,active_program->key,sizeof(key)))return;
-    for(unsigned i=1;i<program_count;i++)if(programs[i].vs==vs&&!programs[i].generic&&!memcmp(key,programs[i].key,sizeof(key))){p=&programs[i];break;}
+    if(active_program&&program==active_program->id&&active_program->vs==vs&&!active_program->generic&&!memcmp(key,active_program->key,sizeof(key)))return;
+    static uint16_t place[1024];uint32_t h=vs;      /* where each was last found; a wrong place only costs the search */
+    for(unsigned i=0;i<RC_KEY_WORDS;i++){h=(h^key[i])*16777619u;h^=h>>15;}
+    h=(h^(h>>11))&1023u;
+#define IS_IT(q) ((q)->vs==vs&&!(q)->generic&&!memcmp(key,(q)->key,sizeof(key)))
+    if(place[h]&&place[h]<program_count&&IS_IT(&programs[place[h]]))p=&programs[place[h]];
+    else for(unsigned i=1;i<program_count;i++)if(IS_IT(&programs[i])){p=&programs[i];place[h]=(uint16_t)i;break;}
+#undef IS_IT
     if(!p)p=build_program(key,vs);
     for(unsigned i=0;!p&&i<program_count;i++)if(programs[i].generic&&programs[i].vs==vs)p=&programs[i];
     if(!p&&program_count<512){p=make_program(fragment_source,vs);}   /* the interpreter without combiners */
@@ -267,7 +285,8 @@ static void init(void)
     glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,1,1,0,GL_BGRA,GL_UNSIGNED_BYTE,&w);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_NEAREST);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_NEAREST);
     const char *csv=getenv("RECOMP_FRAME_CSV");if(csv){frame_csv=fopen(csv,"w");if(frame_csv){setvbuf(frame_csv,NULL,_IOFBF,65536);fprintf(frame_csv,"frame,seconds,interval_ms,draws,draw_cpu_ms,hash_ms,decode_ms,hash_bytes,decodes,uploads,cpu_vertices,gpu_vertices,capture,shader_compiles,pack_loads,pack_load_ms,pack_create_ms,pack_cache_hits,pack_cache_mb,pack_pending_mb,pack_queue_jobs,pack_evictions,pack_failures,vertex_upload_mode,vertex_indexed,gpu_wait_cooperative,tex_watch_skips,tex_watch_skip_bytes\n");}}
-    const char *sc=getenv("RECOMP_RENDER_SCALE");if(sc)scale=(unsigned)atoi(sc);if(scale<1||scale>5)scale=1;
+    const char *sc=getenv("RECOMP_RENDER_SCALE");if(sc)scale=(unsigned)atoi(sc);fit_want=sc&&!scale;if(scale<1||scale>5)scale=1;
+    if(fit_want){int w,h,vw,vh;SDL_GL_GetDrawableSize(window,&w,&h);nhl_pic_screen(w,h);nhl_wide_frame();nhl_pic_fit(w,h,&vw,&vh);fit_set(vw,vh);if(fit_new_w){scale=scale_want;fit_on=1;fit_w=fit_new_w;fit_h=fit_new_h;fit_new_w=0;}}
     if(getenv("RECOMP_ANISOTROPY"))anisotropy=(float)atof(getenv("RECOMP_ANISOTROPY"));
     if(!(anisotropy>=1&&anisotropy<=16))anisotropy=1;
     if(epoxy_gl_version()>=46||epoxy_has_gl_extension("GL_EXT_texture_filter_anisotropic")){
@@ -307,17 +326,17 @@ static Target *target_format(const Nv2aSurface *s,uint32_t format)
     memset(r,0,sizeof(*r));r->va=s->color_va;r->w=s->width;r->h=s->height;r->format=format;
     GLenum internal=s->bytes_per_pixel==2?((format&15)==3?GL_RGB565:GL_RGB5_A1):GL_RGBA8;
     glGenTextures(1,&r->color);texture_bind(r->color);
-    glTexImage2D(GL_TEXTURE_2D,0,internal,r->w*scale,r->h*scale,0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
+    glTexImage2D(GL_TEXTURE_2D,0,internal,PXW(r->w),PXH(r->h),0,GL_RGBA,GL_UNSIGNED_BYTE,NULL);
     glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MIN_FILTER,GL_LINEAR);glTexParameteri(GL_TEXTURE_2D,GL_TEXTURE_MAG_FILTER,GL_LINEAR);
     glGenRenderbuffers(1,&r->depth);glBindRenderbuffer(GL_RENDERBUFFER,r->depth);
-    if(msaa>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,GL_DEPTH24_STENCIL8,r->w*scale,r->h*scale);
-    else glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,r->w*scale,r->h*scale);
+    if(msaa>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,GL_DEPTH24_STENCIL8,PXW(r->w),PXH(r->h));
+    else glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,PXW(r->w),PXH(r->h));
     glGenFramebuffers(1,&r->fbo);framebuffer_bind(r->fbo);
     glFramebufferTexture2D(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_TEXTURE_2D,r->color,0);
     if(msaa>1){
         if(glCheckFramebufferStatus(GL_FRAMEBUFFER)!=GL_FRAMEBUFFER_COMPLETE)fatal("framebuffer incomplete");
         glGenRenderbuffers(1,&r->mscolor);glBindRenderbuffer(GL_RENDERBUFFER,r->mscolor);
-        glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,internal,r->w*scale,r->h*scale);
+        glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,internal,PXW(r->w),PXH(r->h));
         glGenFramebuffers(1,&r->msfbo);framebuffer_bind(r->msfbo);
         glFramebufferRenderbuffer(GL_FRAMEBUFFER,GL_COLOR_ATTACHMENT0,GL_RENDERBUFFER,r->mscolor);
         r->ms=msaa;
@@ -337,8 +356,8 @@ static void bind_target(Target *r,uint32_t zeta)
         for(int i=0;i<32;i++)if(depths[i].va==zeta&&depths[i].w==r->w&&depths[i].h==r->h){slot=i;break;}
         if(slot<0)for(int i=0;i<32;i++)if(!depths[i].depth){slot=i;depths[i].va=zeta;depths[i].w=r->w;depths[i].h=r->h;
             glGenRenderbuffers(1,&depths[i].depth);glBindRenderbuffer(GL_RENDERBUFFER,depths[i].depth);
-            if(msaa>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,GL_DEPTH24_STENCIL8,r->w*scale,r->h*scale);
-            else glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,r->w*scale,r->h*scale);break;}
+            if(msaa>1)glRenderbufferStorageMultisample(GL_RENDERBUFFER,msaa,GL_DEPTH24_STENCIL8,PXW(r->w),PXH(r->h));
+            else glRenderbufferStorage(GL_RENDERBUFFER,GL_DEPTH24_STENCIL8,PXW(r->w),PXH(r->h));break;}
         if(slot<0)fatal("depth target capacity");depth=depths[slot].depth;
     }
     framebuffer_bind(r->ms?r->msfbo:r->fbo);r->dirty=1;
@@ -484,20 +503,24 @@ static GLuint texture(const Nv2aTexture *t)
     if(!raw){if(!decode_texture(t,pixels))return white;hash=hash_pixels(pixels,count);changed|=e->hash!=hash;}
     if(changed){
         /* JOJO item 12: exact content reuse (RECOMP_GL_TEXTURE_REUSE=1). */
-        int fill=0;GLuint keep=raw&&!hitz_gl_pack_active(scale)?kept_get(t,raw,span,&fill):0;
+        e->prompt=raw?nhl_prompts_match(t->width,t->height,t->color,raw,span):0;   /* a button icon or a controller (prompts.h) */
+        int fill=0;GLuint keep=raw&&!e->prompt&&!hitz_gl_pack_active(scale)?kept_get(t,raw,span,&fill):0;
         if(!keep&&e->kept)texture_bind(e->id);else if(keep)texture_bind(keep);
         e->kept=keep;
-        int can_reuse=!keep&&raw&&!hitz_gl_pack_active(scale)&&reuse_enabled(t,span);uint64_t rh=0;
+        int can_reuse=!keep&&raw&&!e->prompt&&!hitz_gl_pack_active(scale)&&reuse_enabled(t,span);uint64_t rh=0;
         if(keep&&!fill)e->pack_index=-1;
         else if(can_reuse&&reuse_try(t,raw,span,e->id,&rh)){upload_count++;e->pack_index=-1;}
         else {
         if(raw&&!decode_texture(t,pixels)){for(int i=0;keep&&i<512;i++)if(kept[i].tex==keep){kept_drop(&kept[i]);break;}return white;}
-        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,t->width,t->height,0,GL_BGRA,GL_UNSIGNED_BYTE,pixels);upload_count++;
+        int pw=(int)t->width,ph=(int)t->height;const uint32_t *put=e->prompt?nhl_prompts_picture(e->prompt,pixels,&pw,&ph):NULL;
+        glTexImage2D(GL_TEXTURE_2D,0,GL_RGBA8,put?pw:(int)t->width,put?ph:(int)t->height,0,GL_BGRA,GL_UNSIGNED_BYTE,put?put:pixels);upload_count++;
+        e->prompt_mips=1;
+        if(put){for(int n=pw>ph?pw:ph;n>1;n>>=1)e->prompt_mips++;glGenerateMipmap(GL_TEXTURE_2D);}
         if(can_reuse)reuse_store(t,raw,span,e->id,rh);
         e->pack_index=-1;
         if(hitz_gl_pack_active(scale)){
             uint64_t key=0;
-            if(px_hash_for_use(1,(int)scale,1,0,t->width,t->height,pixels,&key))e->pack_index=hitz_gl_pack_find(key);
+            if(!(e->prompt&&e->prompt_mips>1)&&px_hash_for_use(1,(int)scale,1,0,t->width,t->height,pixels,&key))e->pack_index=hitz_gl_pack_find(key);
         }}
         }
     if(raw){int allocated=snapshot_allocate(e,span);if(e->snapshot&&(changed||allocated))memcpy(e->snapshot,raw,span);}
@@ -508,9 +531,13 @@ static GLuint texture(const Nv2aTexture *t)
         GLuint replacement=hitz_gl_pack_get(e->pack_index,flips,&sampled_mips);
         if(replacement)return replacement;
     }
+    if(e->prompt&&e->prompt_mips>1)sampled_mips=e->prompt_mips;
     return e->kept?e->kept:e->id;
 }
 
+/* Pictures in a row that began by clearing depth and stencil. Then what those held when the last one was done is of no
+ * use, and a phone's GPU is told so: it need not write them out to memory. */
+static unsigned fresh_depth;static int frame_began;
 static void clear(const Nv2aSurface *s,const Nv2aRenderState *rs,uint32_t flags,uint32_t argb,uint32_t zs)
 {
     init();Target *r=target(s);if(!r)return;
@@ -520,6 +547,7 @@ static void clear(const Nv2aSurface *s,const Nv2aRenderState *rs,uint32_t flags,
         glClearColor(((argb>>16)&255)/255.f,((argb>>8)&255)/255.f,(argb&255)/255.f,(argb>>24)/255.f);bits|=GL_COLOR_BUFFER_BIT;}
     if(flags&1){glDepthMask(GL_TRUE);glClearDepth((zs>>8)/16777215.0);bits|=GL_DEPTH_BUFFER_BIT;}
     if(flags&2){glStencilMask(255);glClearStencil(zs&255);bits|=GL_STENCIL_BUFFER_BIT;}
+    if(!frame_began){frame_began=1;if((flags&3)==3)fresh_depth++;else fresh_depth=0;}
     glClear(bits);r->uses++;state_valid=0;
 }
 static void toggle(GLenum cap,int enabled){if(enabled)glEnable(cap);else glDisable(cap);}
@@ -585,7 +613,7 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
         v->tc[0][0]=a->u;v->tc[0][1]=a->v;
         if(x&&x->ext){memcpy(v->d1,x->ext[i].d1,16);memcpy(v->tc,x->ext[i].tc,sizeof(v->tc));v->fog=x->ext[i].fog;}
     }
-    float clearness=nhl_wide_warp?(float)-nhl_wide_warp:nhl_ice_clear;
+    float clearness=nhl_wide_warp?nhl_wide_warp_value():nhl_ice_clear;
     select_program(x?x->rc:NULL,vs,rs,clearness);glBindVertexArray(gpu?gpu_vao:vao);
     if(!gpu){glBindBuffer(GL_ARRAY_BUFFER,vbo);glBufferData(GL_ARRAY_BUFFER,b->count*sizeof(Vertex),vertices,GL_STREAM_DRAW);}
     uniform1f(U_CLEAR,clearness);uniform1f(U_WIDE,r->w==640&&r->h==480?nhl_wide_squeeze:1.f);
@@ -610,8 +638,9 @@ static void draw(const Nv2aSurface *s,const Nv2aBatch *b)
         uvs[k][0]=t&&!(x&&x->tex_sized[k])?1.f/t->width:1;uvs[k][1]=t&&!(x&&x->tex_sized[k])?1.f/t->height:1;uvs[k][2]=t?1:0;
     }
     uniform4fv(U_UVS,4,&uvs[0][0]);
+    if(!frame_began){frame_began=1;fresh_depth=0;}
     bind_target(r,rs->zeta_va);
-    if(viewport_w!=r->w*scale||viewport_h!=r->h*scale){viewport_w=r->w*scale;viewport_h=r->h*scale;glViewport(0,0,viewport_w,viewport_h);}
+    if(viewport_w!=PXW(r->w)||viewport_h!=PXH(r->h)){viewport_w=PXW(r->w);viewport_h=PXH(r->h);glViewport(0,0,viewport_w,viewport_h);}
     render_state(rs);
     if(gpu)gpu_vertex_draw(gpu,b->count);else glDrawArrays(GL_TRIANGLES,0,b->count);
     if(frame_csv)draw_ticks+=SDL_GetPerformanceCounter()-draw_start;
@@ -652,17 +681,24 @@ static void flip(void)
 {
     init();events();net_poll();om_poll();net_last_flip=(Uint32)SDL_GetTicks();Target *r=NULL;unsigned captured=0;
     for(int i=0;i<32;i++)if(targets[i].uses&&(!r||targets[i].w*targets[i].h>r->w*r->h))r=&targets[i];
+#ifdef HITZ_GLES
+    {static int on=-1;if(on<0){const char *v=getenv("RECOMP_GL_DROP_DEPTH");on=!v||atoi(v);}
+     if(on&&r&&!r->ms&&fresh_depth>8&&bound_framebuffer==r->fbo){static const GLenum ds=GL_DEPTH_STENCIL_ATTACHMENT;glInvalidateFramebuffer(GL_FRAMEBUFFER,1,&ds);}}
+#endif
+    frame_began=0;
+    if(nhl_prompts_tick())for(int i=0;i<1024;i++)if(textures[i].prompt){textures[i].valid=0;textures[i].calm=0;}   /* another device: its icons */
     if(r)resolve(r);
     net_pic=r;
     GLuint shown=r?smaa_apply(r):0;   /* F1 "SMAA Ultra": the anti-aliased copy, else the image as drawn */
-    if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw,vh;pic_fit(w,h,&vw,&vh);
+    if(r){int w,h;SDL_GL_GetDrawableSize(window,&w,&h);int vw,vh;nhl_pic_screen(w,h);nhl_pic_fit(w,h,&vw,&vh);if(fit_want)fit_set(vw,vh);
         glBindFramebuffer(GL_DRAW_FRAMEBUFFER,0);bound_framebuffer=~0u;glDisable(GL_SCISSOR_TEST);glColorMask(1,1,1,1);glClearColor(0,0,0,1);glClear(GL_COLOR_BUFFER_BIT);state_valid=0;
-        if(!sharpen_show(shown==r->fbo?r->color:smaa_tex[2],r->w*scale,r->h*scale,(w-vw)/2,(h-vh)/2,vw,vh)){
-        glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glBlitFramebuffer(0,0,r->w*scale,r->h*scale,(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);}
+        ov_border(w,h,vw,vh);
+        if(!sharpen_show(shown==r->fbo?r->color:smaa_tex[2],PXW(r->w),PXH(r->h),(w-vw)/2,(h-vh)/2,vw,vh)){
+        glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glBlitFramebuffer(0,0,PXW(r->w),PXH(r->h),(w-vw)/2,(h+vh)/2,(w+vw)/2,(h-vh)/2,GL_COLOR_BUFFER_BIT,GL_LINEAR);}
         const char *dump=getenv("RECOMP_GL_CAPTURE_PREFIX"),*every=getenv("RECOMP_GL_CAPTURE_EVERY");
         if(!dump)dump=getenv("RECOMP_FB_DUMP");if(!every)every=getenv("RECOMP_FB_WINDOW_DUMP_EVERY");
         if(dump&&every&&atoi(every)>0&&flips%(unsigned)atoi(every)==0){
-            glBindFramebuffer(GL_READ_FRAMEBUFFER,r->fbo);SDL_Surface *img=SDL_CreateRGBSurfaceWithFormat(0,r->w*scale,r->h*scale,32,SDL_PIXELFORMAT_ARGB8888);
+            glBindFramebuffer(GL_READ_FRAMEBUFFER,r->fbo);SDL_Surface *img=SDL_CreateRGBSurfaceWithFormat(0,PXW(r->w),PXH(r->h),32,SDL_PIXELFORMAT_ARGB8888);
             if(img){glReadPixels(0,0,img->w,img->h,GL_BGRA,GL_UNSIGNED_BYTE,img->pixels);char path[4096];snprintf(path,sizeof(path),"%sgl_%06llu.bmp",dump,(unsigned long long)flips);SDL_SaveBMP(img,path);
                 if(shown!=r->fbo){   /* SMAA on: the anti-aliased copy beside it */
                     glBindFramebuffer(GL_READ_FRAMEBUFFER,shown);glReadPixels(0,0,img->w,img->h,GL_BGRA,GL_UNSIGNED_BYTE,img->pixels);
@@ -729,9 +765,12 @@ static void flip(void)
         if(getenv("RECOMP_PERF_LOG")&&watch_on>0)fprintf(stderr,"[GL] texture watch max_aliases=%u maps=%u\n",watch_max_aliases,watch_nmaps);
         title_flips=flips+1;title_draws=0;last_report=now;if(frame_csv)fflush(frame_csv);
     }
-    if(scale_want&&scale_want!=scale){unsigned was=scale;scale=scale_want;msaa=-msaa;   /* force the target rebuild below */
+    if((scale_want&&scale_want!=scale)||fit_new_w||(fit_on&&!fit_want)){unsigned was=scale;
+        if(scale_want)scale=scale_want;
+        fit_on=fit_want;if(fit_new_w){fit_w=fit_new_w;fit_h=fit_new_h;fit_new_w=0;}
+        msaa=-msaa;   /* force the target rebuild below */
         if((was>=2)!=(scale>=2)){if(scale<2)hitz_gl_pack_set_live(0),hitz_gl_pack_set_live(s_hires);textures_flush();}   /* pack starts/stops being used */
-        fprintf(stderr,"[GL-SCALE] %ux (%ux%u)\n",scale,640*scale,480*scale);}
+        fprintf(stderr,"[GL-SCALE] %ux (%ux%u)\n",scale,PXW(640),PXH(480));}
     if(msaa_want!=msaa){
         for(int i=0;i<32;i++){Target *t=&targets[i];if(!t->color)continue;
             glDeleteTextures(1,&t->color);glDeleteRenderbuffers(1,&t->depth);glDeleteFramebuffers(1,&t->fbo);
@@ -755,8 +794,8 @@ static void blit(uint32_t src,uint32_t dst,uint32_t w,uint32_t h)
     Nv2aSurface s={.color_va=dst,.width=w,.height=h,.bytes_per_pixel=(a->format&15)<=3?2:4,.aa_sx=1,.aa_sy=1};
     Target *b=target_format(&s,a->format);if(!b)return;
     glBindFramebuffer(GL_READ_FRAMEBUFFER,a->fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,b->fbo);bound_framebuffer=~0u;
-    glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,w*scale,h*scale,0,0,w*scale,h*scale,GL_COLOR_BUFFER_BIT,GL_NEAREST);b->uses++;
+    glDisable(GL_SCISSOR_TEST);glBlitFramebuffer(0,0,PXW(w),PXH(h),0,0,PXW(w),PXH(h),GL_COLOR_BUFFER_BIT,GL_NEAREST);b->uses++;
     if(b->ms){glBindFramebuffer(GL_READ_FRAMEBUFFER,a->ms?a->msfbo:a->fbo);glBindFramebuffer(GL_DRAW_FRAMEBUFFER,b->msfbo);
-        if(a->ms)glBlitFramebuffer(0,0,w*scale,h*scale,0,0,w*scale,h*scale,GL_COLOR_BUFFER_BIT,GL_NEAREST);b->dirty=0;}
+        if(a->ms)glBlitFramebuffer(0,0,PXW(w),PXH(h),0,0,PXW(w),PXH(h),GL_COLOR_BUFFER_BIT,GL_NEAREST);b->dirty=0;}
 }
 void backend_gl_register(void){extern void (*nhl_gpu_idle)(void);nhl_gpu_idle=ov_net_idle;nv2a_backend_register(&backend);nv2a_blit_register(blit);}

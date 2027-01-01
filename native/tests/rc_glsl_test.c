@@ -41,7 +41,7 @@ static void uniforms(GLuint p,const uint32_t *k,const uint32_t *c)
     glUniform4fv(glGetUniformLocation(p,"uvs"),4,&uvs[0][0]);glUniform4fv(glGetUniformLocation(p,"fogc"),1,fog);
     glUniform1ui(glGetUniformLocation(p,"atest"),(k[36]&RCV_ATEST)!=0);glUniform1ui(glGetUniformLocation(p,"afunc"),k[36]&RCV_AFUNC);
     glUniform1ui(glGetUniformLocation(p,"use_rc"),!(k[36]&RCV_PLAIN));glUniform1f(glGetUniformLocation(p,"aref"),(float)(c[19]&255));
-    glUniform1f(glGetUniformLocation(p,"iceclear"),k[36]&RCV_WARP?(c[20]&1?-1.f:-2.f):k[36]&RCV_CLEAR?.35f:0.f);
+    glUniform1f(glGetUniformLocation(p,"iceclear"),k[36]&RCV_WARP?(c[20]&1?-.75f:-1.75f):k[36]&RCV_CLEAR?.35f:0.f);
 }
 static double now(void){struct timespec t;clock_gettime(CLOCK_MONOTONIC,&t);return t.tv_sec*1e3+t.tv_nsec/1e6;}
 static double timed(GLuint p)

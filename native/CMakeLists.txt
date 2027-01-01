@@ -46,6 +46,8 @@ target_link_libraries(hitz_rt_format_test PRIVATE d3d11 d3dcompiler dxgi dxguid)
 add_executable(hitz_nis_lifetime_test EXCLUDE_FROM_ALL tests/nis_lifetime_test.c src/hitz_nis.c)
 add_executable(hitz_ffp_gpu_math_test EXCLUDE_FROM_ALL tests/ffp_gpu_math_test.c)
 target_link_libraries(hitz_ffp_gpu_math_test PRIVATE d3d11 d3dcompiler)
+add_executable(hitz_prompts_test EXCLUDE_FROM_ALL tests/prompts_test.c src/borders.c)
+add_executable(hitz_borders_test EXCLUDE_FROM_ALL tests/borders_test.c src/borders.c)
 add_executable(hitz_shader_prepare tools/shader_prepare.c)
 target_link_libraries(hitz_shader_prepare PRIVATE d3dcompiler)
 add_executable(hitz_shader_cache_test EXCLUDE_FROM_ALL tests/shader_cache_test.c)
@@ -138,10 +140,10 @@ target_include_directories(xbox_apu PRIVATE "${XBOXRECOMP_DIR}/src/apu")
 target_include_directories(xbox_usb PRIVATE "${XBOXRECOMP_DIR}/src/usb")
 target_include_directories(xbox_kernel PRIVATE "${XBOXRECOMP_DIR}/src")
 
-add_executable(hitz_virtual_disk_test EXCLUDE_FROM_ALL tests/virtual_disk_test.c tests/no_netplay.c)
+add_executable(hitz_virtual_disk_test EXCLUDE_FROM_ALL tests/virtual_disk_test.c tests/no_netplay.c src/prompts.c)
 target_include_directories(hitz_virtual_disk_test PRIVATE "${XBOXRECOMP_DIR}/src/kernel")
 target_link_libraries(hitz_virtual_disk_test PRIVATE xboxrecomp)
-add_executable(hitz_contiguous_reclaim_test EXCLUDE_FROM_ALL tests/contiguous_reclaim_test.c tests/no_netplay.c)
+add_executable(hitz_contiguous_reclaim_test EXCLUDE_FROM_ALL tests/contiguous_reclaim_test.c tests/no_netplay.c src/prompts.c)
 target_include_directories(hitz_contiguous_reclaim_test PRIVATE "${XBOXRECOMP_DIR}/src/kernel")
 target_link_libraries(hitz_contiguous_reclaim_test PRIVATE xboxrecomp)
 
@@ -209,6 +211,8 @@ set(GAME_SOURCES
     src/firewall.c                 # opening Windows Firewall for them (also in config.exe)
     src/hitz_nis.c
     src/extras_table.c
+    src/borders.c                  # the pictures around the game's picture
+    src/prompts.c                  # the button icons and controllers of the device in use
     src/extras.c                   # widescreen, skipped intros, the F1 menu's EXTRAS tab
     # Add game-specific sources here, e.g.:
     # src/asset_loader.c
@@ -261,13 +265,13 @@ if(WIN32)
     target_link_libraries(nhl_import PRIVATE bcrypt shell32)
     add_executable(nhl_texture_download installer/texture_download.c)
     target_link_libraries(nhl_texture_download PRIVATE winhttp bcrypt shell32)
-    add_executable(nhl_config WIN32 config/config.c src/extras_table.c ui/hitz_ui.c src/firewall.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
+    add_executable(nhl_config WIN32 config/config.c src/extras_table.c src/borders.c ui/hitz_ui.c src/firewall.c ${CMAKE_CURRENT_BINARY_DIR}/config.rc)
     target_include_directories(nhl_config PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}/resources")
     target_link_libraries(nhl_config PRIVATE user32 gdi32 shell32 msimg32 ole32 oleaut32 windowscodecs)
     set_target_properties(nhl_config PROPERTIES OUTPUT_NAME config)
-    add_executable(hitz_player_settings_test EXCLUDE_FROM_ALL tests/player_settings_test.c)
+    add_executable(hitz_player_settings_test EXCLUDE_FROM_ALL tests/player_settings_test.c src/extras_table.c src/borders.c src/prompts.c src/firewall.c ui/hitz_ui.c)
     target_include_directories(hitz_player_settings_test PRIVATE "${XBOXRECOMP_DIR}/src/input" "${XBOXRECOMP_DIR}/include")
-    target_link_libraries(hitz_player_settings_test PRIVATE xbox_input_map comctl32 user32 gdi32 shell32)
+    target_link_libraries(hitz_player_settings_test PRIVATE xbox_input_map comctl32 user32 gdi32 shell32 msimg32 ole32 oleaut32 windowscodecs)
     if(MSVC)
         set_property(TARGET nhl_import nhl_config nhl_texture_download PROPERTY MSVC_RUNTIME_LIBRARY "MultiThreaded")
     endif()

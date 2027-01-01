@@ -4,6 +4,12 @@ The rules: https://github.com/elripalda/RecompLauncher/blob/main/docs/DEVELOPERS
 {data} (<install>/recompdata, RECOMPLAUNCHER_DATA). On Linux the launcher unpacks the AppImage and starts its AppRun,
 so the game files go to {data} as well; on Windows they stay in <install>/game_files, where earlier versions put them.
 The setup step runs again after every update and must then finish without the player's disc image (keeps_copy)."""
+from pathlib import Path
+
+
+def borders():
+    """The names of the pictures in native/borders."""
+    return sorted(path.stem for path in (Path(__file__).resolve().parent.parent / 'native/borders').glob('*.png'))
 
 
 def manifest(platform):
@@ -27,8 +33,16 @@ def manifest(platform):
                 [(f'{n}x', n) for n in range(1, 6)], 1),
         setting('fullscreen', 'Fullscreen', 'display/fullscreen', toggle, 1),
         setting('picture', 'Picture', 'display/picture',
-                [('4:3 (original)', 0), ('Widescreen 16:9', 1), ('Stretched to fit', 2)], 0,
-                'Widescreen shows more of the rink to the left and right. The menus fill the screen.'),
+                [('4:3 (original)', 0), ('3:2', 6), ('16:10', 3), ('16:9', 1), ('21:9', 4), ('Whole screen', 5),
+                 ('Stretched 4:3', 2)], 0,
+                'A picture wider than 4:3 shows more of the rink to the left and right. A border fills what it leaves free.'),
+        setting('border', 'Border', 'display/border',
+                [(name, name) for name in ['Off'] + borders()], borders()[0],
+                'Your own pictures: see borders/README.txt. They are chosen in the game (F1).'),
+        setting('prompts', 'Button icons', 'display/prompts',
+                [(name, n) for n, name in enumerate(('Auto', 'Keyboard', 'Xbox (original)', 'Xbox 360', 'Xbox One / Series',
+                                                     'PlayStation 4', 'PlayStation 5', 'Switch Pro', 'Switch Joy-Con'))], 0,
+                'Auto follows the controller or keyboard you use.'),
         setting('vsync', 'VSync', 'display/vsync', toggle, 1,
                 'On by default: it keeps a fast camera pan smooth. Turn it off to measure frame rates.'),
         setting('frame-cap', 'Frame cap', 'display/frame_rate',

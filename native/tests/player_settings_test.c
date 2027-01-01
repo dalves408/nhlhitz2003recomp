@@ -7,9 +7,9 @@ int main(int argc, char **argv)
     InputBindings bindings;
     XBOX_INPUT_STATE pad;
     int i, control;
-    const int initial[NVIDEO] = { 1, 1, 0, 0, 60, 1, 1 };
+    const int initial[NVIDEO] = { 1, 1, 0, 0, 0, 1, 60, 0, 0, 1 };
     CHECK(argc == 2);
-    CHECK(SetEnvironmentVariableA("LOCALAPPDATA", argv[1]));
+    CHECK(SetEnvironmentVariableA("NHL_DATA_DIR", argv[1]));
     load_video();
     for (i = 0; i < NVIDEO; ++i) CHECK(VIDEO[i].value[s_vsel[i]] == initial[i]);
     load_textures();
@@ -32,7 +32,7 @@ int main(int argc, char **argv)
     for (i = 0; i < NTEXCAT; ++i) if (i != 1) CHECK(s_tex_cat[i]);
     for (i = 0; i < NVIDEO; ++i) CHECK(s_vsel[i] == VIDEO[i].count - 1);
     /* An existing user's explicitly uncapped choice survives the new 60 FPS default. */
-    CHECK(VIDEO[4].value[s_vsel[4]] == 0);
+    CHECK(VIDEO[6].value[s_vsel[6]] == 0);
     xbox_InputKeyboardBindings(&bindings);
     CHECK(xbox_key_map_count == NHL_KEYMAP_COUNT);
     for (i = 0; i < NHL_KEYMAP_COUNT; ++i) {
@@ -50,29 +50,26 @@ int main(int argc, char **argv)
     CHECK(pad.Gamepad.bAnalogButtons[XBOX_BUTTON_A] == 0);
     {
         char directory[MAX_PATH], file[MAX_PATH]; FILE *f;
-        ini_path("", directory, sizeof directory, 1);
+        snprintf(directory, sizeof directory, "%s\\", argv[1]);
         strcat(directory, "texture_pack"); CHECK(CreateDirectoryA(directory, NULL));
         CHECK(!has_pictures(directory, 0));
         snprintf(file, sizeof file, "%s\\0123456789ABCDEF_sample_original.DDS", directory);
         f = fopen(file, "wb"); CHECK(f); CHECK(fwrite("DDS ", 1, 4, f) == 4); fclose(f);
         CHECK(has_pictures(directory, 0)); load_textures(); CHECK(s_tex_installed);
-        INITCOMMONCONTROLSEX ic = { sizeof ic, ICC_LISTVIEW_CLASSES | ICC_TAB_CLASSES };
-        WNDCLASSA wc = {0}; CHECK(InitCommonControlsEx(&ic));
-        wc.lpfnWndProc = wndproc; wc.hInstance = GetModuleHandleA(NULL); wc.lpszClassName = "HitzTexturesConfigTest";
-        CHECK(RegisterClassA(&wc));
-        HWND h = CreateWindowExA(0, wc.lpszClassName, "", WS_OVERLAPPED, 0, 0, 620, 640, NULL, NULL, wc.hInstance, NULL);
-        CHECK(h); show_page(PAGE_TEXTURES);
-        CHECK(TabCtrl_GetItemCount(s_tab) == 3);
-        s_vsel[0] = 0; tex_sync(); CHECK(!IsWindowEnabled(s_tmaster));
-        CHECK(GetWindowLongPtrA(s_tnote, GWL_STYLE) & WS_VISIBLE);
-        s_vsel[0] = 1; tex_sync(); CHECK(IsWindowEnabled(s_tmaster));
-        CHECK(IsWindowEnabled(s_tcat[0]));
-        s_tex_on = 0; tex_sync(); CHECK(!IsWindowEnabled(s_tcat[0]));
-        s_tex_installed = 0; tex_sync(); CHECK(!IsWindowEnabled(s_tmaster));
-        CHECK(!GetDlgItem(h, 320)); /* No downloader yet. */
-        s_wait_row = 0; s_wait_slot = 0;
-        { int before = s_key[0][0]; assign(VK_F8); CHECK(s_key[0][0] == before); CHECK(s_wait_row == 0); }
-        DestroyWindow(h);
+        s_page = PAGE_TEXTURES;
+        s_vsel[0] = 0; CHECK(row_disabled(0) && row_disabled(1));       /* Render Scale 1x */
+        s_vsel[0] = 1; s_tex_on = 1; CHECK(!row_disabled(0) && !row_disabled(1));
+        s_tex_on = 0; CHECK(!row_disabled(0) && row_disabled(1));
+        s_tex_installed = 0; CHECK(row_disabled(0));
+        s_page = PAGE_CONTROLS; s_sel = 0; s_col = 0; s_listen = 1;
+        { int before = s_key[0][0]; assign(VK_F8); CHECK(s_key[0][0] == before && s_listen); }
+    }
+    {   /* the border is kept by its picture's name, the older file's stretch=1 still counts */
+        char ini[MAX_PATH], v[64];
+        ini_path("settings.ini", ini, sizeof ini);
+        GetPrivateProfileStringA("display", "border", "", v, sizeof v, ini); CHECK(!strcmp(v, "Off"));
+        WritePrivateProfileStringA("display", "picture", NULL, ini); WritePrivateProfileStringA("display", "stretch", "1", ini);
+        load_video(); CHECK(VIDEO[2].value[s_vsel[2]] == 2);
     }
     puts("PASS: Video/Controls/Textures persistence, DDS detection, scale/pack gating and all 24 runtime bindings");
     return 0;
