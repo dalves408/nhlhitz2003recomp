@@ -209,6 +209,15 @@ def check_glibc(root):
                          + '\n'.join(too_new))
 
 
+def unix_text(root):
+    """Our text files with Linux line endings, however this checkout has them."""
+    for path in root.rglob('*'):
+        if path.suffix in ('.py', '.sh', '.txt', '.md', '.json', '.h', '.glsl', '.vert', '.frag') and path.is_file():
+            data = path.read_bytes()
+            if b'\r\n' in data:
+                path.write_bytes(data.replace(b'\r\n', b'\n'))
+
+
 def package_appimage(root, output, version, tool, runtime, project, sevenzip):
     shutil.copyfile(project / 'native/installer/linux/appimage.py', root / 'appimage.py')
     bundle_python(root)
@@ -235,6 +244,7 @@ exec "$root/python/bin/python3" "$root/appimage.py" "$@"
     # RecompLauncher reads the manifest from the root of the AppImage, which it unpacks and runs as a plain folder.
     manifest_text = json.dumps(manifest('linux'), indent=2) + '\n'
     (root / 'recomplauncher.json').write_text(manifest_text)
+    unix_text(root)
     check_glibc(root)
     artifact = output / f'NHLHitz2003-{version}-Linux-x64.AppImage'
     subprocess.run([str(tool), '--runtime-file', str(runtime), '--no-appstream', str(root), str(artifact)],

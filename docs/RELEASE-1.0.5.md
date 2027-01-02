@@ -72,8 +72,8 @@ settings are kept, and you do not need your disc.
 | --- | --- |
 | `NHLHitz2003-Setup-1.0.5.exe` | `70f82b9d265fdac565b9d9de65e6ffefcd9ae89292192e2b6547598356853710` |
 | `NHLHitz2003-1.0.5-Windows-x64.zip` | `79bf2a5d38eb8049c25ad742db35d901fbb05a6fbb70dbc2ac84f497ca98ec6c` |
-| `NHLHitz2003-1.0.5-Linux-x64.AppImage` | `1c00a20d82a5bed33c2e323a91ae556d42840bef468d215d91b3b6b17c0272d4` |
-| `NHLHitz2003-1.0.5-Linux-x64.tar.gz` | `92bf309cec82adbf0f171b37cd820697a6eda17a695d3f088ab1bff7d314e63b` |
+| `NHLHitz2003-1.0.5-Linux-x64.AppImage` | `2b256956d929c0f44fd0e28dabeaec1e9da9ed277718ef292c9c145a08574908` |
+| `NHLHitz2003-1.0.5-Linux-x64.tar.gz` | `a20ef86909c06e393627229d896487e7dddce7b30dc9fa514fba73fe81088f4c` |
 
 Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json` for RecompLauncher.
 
