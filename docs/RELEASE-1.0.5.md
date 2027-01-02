@@ -1,14 +1,15 @@
-# NHL Hitz 20-03 1.0.5 (Windows and Linux)
+# NHL Hitz 20-03 1.0.5 (Windows, Linux and Android)
 
 Widescreen on the ice and in the menus, borders, button icons for your controller, a page of extras and cheats, and a fix
 for the Season crash. One version number for
-Windows and Linux. You need your own copy of NHL Hitz 20-03 (Xbox, USA); no game files are included.
+Windows, Linux and Android. You need your own copy of NHL Hitz 20-03 (Xbox, USA); no game files are included.
 
 ## Highlights
 
 - **Fixed: Team Report and Standings in Season mode no longer crash the game** (issue 6).
 - **Widescreen, from 16:10 to 21:9 or your whole screen:** more of the rink at both sides in a match, and menus that fill the
   screen. Nothing is stretched.
+- **New: Android.** The whole game on a phone or tablet, with touch buttons or a controller.
 - **Borders:** six pictures to choose from for the space beside a 4:3 picture, and you can make your own.
 - **Button icons that match your controller:** keyboard, Xbox, PlayStation or Nintendo, chosen by itself or by you.
 - **Extras:** skip the intro movies, stronger ice reflections, more ice spray, empty benches for slow PCs.
@@ -18,6 +19,17 @@ Windows and Linux. You need your own copy of NHL Hitz 20-03 (Xbox, USA); no game
 
 Borders and matching button icons are on from the start. The rest is off until you turn it on. To change any of it press
 **F1** in the game, or open the Settings program.
+
+## Android
+
+For Android 10 or later on a 64-bit ARM device with OpenGL ES 3.2. Install `NHLHitz2003-1.0.5-Android-arm64.apk`, start the
+game and choose your disc image; its files are copied into the app (about 4 GB free while it copies). The gear on the screen
+opens the settings; with a controller, touch the screen to see it.
+
+- This is the first Android version and it was tried on two devices. A Moto G Stylus 5G 2024 averaged 57 to 59 pictures a
+  second, a tablet with a Helio G99 about 48. On a slow device lower **Render Scale** first.
+- Uninstalling the app also deletes its saves.
+- Not tested: online play from Android, and cloud saves through RecompLauncher.
 
 ## Updating
 
@@ -74,6 +86,7 @@ settings are kept, and you do not need your disc.
 | `NHLHitz2003-1.0.5-Windows-x64.zip` | `79bf2a5d38eb8049c25ad742db35d901fbb05a6fbb70dbc2ac84f497ca98ec6c` |
 | `NHLHitz2003-1.0.5-Linux-x64.AppImage` | `2b256956d929c0f44fd0e28dabeaec1e9da9ed277718ef292c9c145a08574908` |
 | `NHLHitz2003-1.0.5-Linux-x64.tar.gz` | `a20ef86909c06e393627229d896487e7dddce7b30dc9fa514fba73fe81088f4c` |
+| `NHLHitz2003-1.0.5-Android-arm64.apk` | `948d0d9cdaca36c19223e177167980d606257970c5875352a48401cadf1c2745` |
 
 Linux is two files: the AppImage, and a tar.gz with the same AppImage plus `recomplauncher.json` for RecompLauncher.
 
@@ -86,5 +99,6 @@ Setup is unsigned: Windows SmartScreen may stop it; choose **More info**, then *
   between two copies on one Windows PC, one in 4:3 and one wider: 5,700 frames, none different.
 - Widescreen on Windows: startup, main menu, options, franchise, season, exhibition setup, loading, a match and the pause menu.
   On Linux: startup, choosing teams and players, loading, and the start of a match. Not every menu was opened.
+- Android, this file: a clean install on a tablet, choosing the disc image, a match by touch, the settings, and a second start.
 - Not tested with a real controller: ignoring the controllers while another program is in front.
 - Not confirmed in play: **bulldozer puck** and the **fights** limit. Please report how they work for you.

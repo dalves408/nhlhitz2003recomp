@@ -7,6 +7,7 @@
   <a href="https://github.com/dalves408/nhlhitz2003recomp/releases"><img src="https://img.shields.io/github/downloads/dalves408/nhlhitz2003recomp/total?color=e8590c" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/Windows-10%20%7C%2011-0b3a7e" alt="Windows 10 and 11">
   <img src="https://img.shields.io/badge/Linux-x86--64%20AppImage-0b3a7e" alt="Linux AppImage">
+  <img src="https://img.shields.io/badge/Android-10%20and%20later-0b3a7e" alt="Android 10 and later">
   <a href="https://discord.gg/3PEbG27wYU"><img src="https://img.shields.io/badge/Discord-Join%20the%20community-5865F2?logo=discord&logoColor=white" alt="Join the Discord"></a>
 </p>
 
@@ -75,6 +76,7 @@ Get the files from the [latest release](https://github.com/dalves408/nhlhitz2003
 | --- | --- |
 | **Windows** | `NHLHitz2003-Setup-1.0.5.exe` |
 | **Linux** | `NHLHitz2003-1.0.5-Linux-x64.AppImage` |
+| **Android** | `NHLHitz2003-1.0.5-Android-arm64.apk` |
 | **RecompLauncher on Windows** | `NHLHitz2003-1.0.5-Windows-x64.zip` |
 | **RecompLauncher on Linux** | the same AppImage (the launcher picks it; the `.tar.gz` holds a copy) |
 
@@ -103,7 +105,18 @@ What changed: [1.0.5 release notes](docs/RELEASE-1.0.5.md). Older versions: [1.0
 2. Choose a folder and your disc image or game folder. Everything else it needs is inside the AppImage.
 3. Open the AppImage in that folder to play.
 
-**Updating:** choose the folder the game is already in. Game files, saves and settings are kept, and you do not need the disc.
+**Android** (new: tried on two devices so far)
+
+1. Copy your disc image (ISO or XISO) to the phone or tablet. You need Android 10 or later on a 64-bit ARM device with
+   OpenGL ES 3.2, and about 4 GB free while the game is copied.
+2. Open the APK. Android asks once to allow installing from your browser or file app.
+3. Start **NHL Hitz 20-03** and choose the disc image. You can delete the image afterwards.
+4. Play with the buttons on the screen or a controller. The gear opens the settings; with a controller, touch the screen to
+   see it.
+
+Update by installing the newer APK over the old one. Uninstalling the app also deletes its saves.
+
+**Updating on Windows and Linux:** choose the folder the game is already in. Game files, saves and settings are kept, and you do not need the disc.
 
 ## Play online
 

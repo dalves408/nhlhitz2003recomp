@@ -21,7 +21,7 @@ release: they change often. This describes the state checked on 2027-01-01.
   controllers while another program is in front (the launcher's overlay uses them too).
 - **No administrator rights:** the Online page's OPEN FIREWALL button is not shown under the launcher.
 - **Requirements:** `system.minimum` repeats the README. Change both together.
-- **Android:** the launcher takes the `.apk` from the GitHub release. Name it `NHLHitz2003-<version>-Android-universal.apk`
+- **Android:** the launcher takes the `.apk` from the GitHub release. Name it `NHLHitz2003-<version>-Android-arm64.apk`
   (no `debug` in the name), sign every release with the same release key and raise `versionCode` each time. Cloud saves go
   through `SaveDoor.java`, our own version of the guide's "Save door" (theirs is GPL-3.0); `android_saves_shared` lets the
   phone use the PC's saves, as both keep the same `SaveData` folder.
